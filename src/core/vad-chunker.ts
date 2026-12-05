@@ -1,4 +1,4 @@
-import { AUDIO_CONFIG } from '../shared/constants';
+import {AUDIO_CONFIG} from '../shared/constants';
 
 export interface AudioChunk {
   samples: Float32Array;
@@ -85,7 +85,10 @@ class Float32RingBuffer {
   }
 }
 
-function concatFloat32Arrays(segments: Float32Array[], totalLength: number): Float32Array {
+function concatFloat32Arrays(
+  segments: Float32Array[],
+  totalLength: number,
+): Float32Array {
   const out = new Float32Array(totalLength);
   let offset = 0;
   for (const seg of segments) {
@@ -128,25 +131,39 @@ export class VadChunker {
   constructor(options: VadChunkerOptions = {}) {
     this.sampleRate = options.sampleRate ?? AUDIO_CONFIG.TARGET_SAMPLE_RATE;
     const preRollMs = options.preRollMs ?? AUDIO_CONFIG.PRE_ROLL_MS;
-    const silenceHangoverMs = options.silenceHangoverMs ?? AUDIO_CONFIG.SILENCE_HANGOVER_MS;
+    const silenceHangoverMs =
+      options.silenceHangoverMs ?? AUDIO_CONFIG.SILENCE_HANGOVER_MS;
     const minChunkMs = options.minChunkMs ?? AUDIO_CONFIG.MIN_CHUNK_MS;
     const maxChunkMs = options.maxChunkMs ?? AUDIO_CONFIG.MAX_CHUNK_MS;
     const hardCutSearchWindowMs =
       options.hardCutSearchWindowMs ?? AUDIO_CONFIG.HARD_CUT_SEARCH_WINDOW_MS;
     const hardCutEnergyWindowMs =
       options.hardCutEnergyWindowMs ?? AUDIO_CONFIG.HARD_CUT_ENERGY_WINDOW_MS;
-    const hardCutOverlapMs = options.hardCutOverlapMs ?? AUDIO_CONFIG.HARD_CUT_OVERLAP_MS;
+    const hardCutOverlapMs =
+      options.hardCutOverlapMs ?? AUDIO_CONFIG.HARD_CUT_OVERLAP_MS;
     const subFrameMs = options.subFrameMs ?? 20;
 
-    this.rmsThreshold = options.rmsThreshold ?? AUDIO_CONFIG.DEFAULT_VAD_THRESHOLD;
+    this.rmsThreshold =
+      options.rmsThreshold ?? AUDIO_CONFIG.DEFAULT_VAD_THRESHOLD;
     this.preRollSamples = Math.round((this.sampleRate * preRollMs) / 1000);
-    this.silenceHangoverSamples = Math.round((this.sampleRate * silenceHangoverMs) / 1000);
+    this.silenceHangoverSamples = Math.round(
+      (this.sampleRate * silenceHangoverMs) / 1000,
+    );
     this.minChunkSamples = Math.round((this.sampleRate * minChunkMs) / 1000);
     this.maxChunkSamples = Math.round((this.sampleRate * maxChunkMs) / 1000);
-    this.hardCutSearchWindowSamples = Math.round((this.sampleRate * hardCutSearchWindowMs) / 1000);
-    this.hardCutEnergyWindowSamples = Math.round((this.sampleRate * hardCutEnergyWindowMs) / 1000);
-    this.hardCutOverlapSamples = Math.round((this.sampleRate * hardCutOverlapMs) / 1000);
-    this.subFrameSamples = Math.max(1, Math.round((this.sampleRate * subFrameMs) / 1000));
+    this.hardCutSearchWindowSamples = Math.round(
+      (this.sampleRate * hardCutSearchWindowMs) / 1000,
+    );
+    this.hardCutEnergyWindowSamples = Math.round(
+      (this.sampleRate * hardCutEnergyWindowMs) / 1000,
+    );
+    this.hardCutOverlapSamples = Math.round(
+      (this.sampleRate * hardCutOverlapMs) / 1000,
+    );
+    this.subFrameSamples = Math.max(
+      1,
+      Math.round((this.sampleRate * subFrameMs) / 1000),
+    );
     this.now = options.now ?? (() => Date.now());
 
     this.preRoll = new Float32RingBuffer(this.preRollSamples);
@@ -191,7 +208,11 @@ export class VadChunker {
       return emitted;
     }
 
-    for (let offset = 0; offset < frame.length; offset += this.subFrameSamples) {
+    for (
+      let offset = 0;
+      offset < frame.length;
+      offset += this.subFrameSamples
+    ) {
       const end = Math.min(offset + this.subFrameSamples, frame.length);
       const sub = frame.subarray(offset, end);
       this.processSubFrame(sub, computeRms(sub), emitted);
@@ -212,12 +233,18 @@ export class VadChunker {
     const utteranceSpanSamples =
       this.activeLength - this.preRollPrependedSamples - this.silenceSamples;
     const minRequired = this.continuedFromHardCut
-      ? Math.min(this.minChunkSamples, this.hardCutOverlapSamples + Math.round(this.sampleRate * 0.1))
+      ? Math.min(
+          this.minChunkSamples,
+          this.hardCutOverlapSamples + Math.round(this.sampleRate * 0.1),
+        )
       : this.minChunkSamples;
 
     let result: AudioChunk | null = null;
     if (utteranceSpanSamples >= minRequired) {
-      const samples = concatFloat32Arrays(this.activeSegments, this.activeLength);
+      const samples = concatFloat32Arrays(
+        this.activeSegments,
+        this.activeLength,
+      );
       result = this.makeChunk(samples, 'flush');
     }
 
@@ -225,7 +252,11 @@ export class VadChunker {
     return result;
   }
 
-  private processSubFrame(frame: Float32Array, rms: number, emitted: AudioChunk[]): void {
+  private processSubFrame(
+    frame: Float32Array,
+    rms: number,
+    emitted: AudioChunk[],
+  ): void {
     const isVoice = rms >= this.rmsThreshold;
 
     if (!this.inSpeech) {
@@ -271,11 +302,17 @@ export class VadChunker {
 
     // 2. Check silence hangover (end-of-utterance)
     if (this.silenceSamples >= this.silenceHangoverSamples) {
-      const fullBuffer = concatFloat32Arrays(this.activeSegments, this.activeLength);
+      const fullBuffer = concatFloat32Arrays(
+        this.activeSegments,
+        this.activeLength,
+      );
       const utteranceSpanSamples =
         this.activeLength - this.preRollPrependedSamples - this.silenceSamples;
       const minRequired = this.continuedFromHardCut
-        ? Math.min(this.minChunkSamples, this.hardCutOverlapSamples + Math.round(this.sampleRate * 0.1))
+        ? Math.min(
+            this.minChunkSamples,
+            this.hardCutOverlapSamples + Math.round(this.sampleRate * 0.1),
+          )
         : this.minChunkSamples;
 
       if (utteranceSpanSamples >= minRequired) {
@@ -304,7 +341,10 @@ export class VadChunker {
   }
 
   private performHardCut(): AudioChunk {
-    const fullBuffer = concatFloat32Arrays(this.activeSegments, this.activeLength);
+    const fullBuffer = concatFloat32Arrays(
+      this.activeSegments,
+      this.activeLength,
+    );
     const cutIndex = this.findLowestEnergyCutIndex(fullBuffer);
 
     const chunkSamples = fullBuffer.slice(0, cutIndex);
@@ -328,7 +368,10 @@ export class VadChunker {
   private findLowestEnergyCutIndex(samples: Float32Array): number {
     const totalLen = samples.length;
     const minCut = Math.min(this.minChunkSamples, totalLen);
-    const searchStart = Math.max(minCut, totalLen - this.hardCutSearchWindowSamples);
+    const searchStart = Math.max(
+      minCut,
+      totalLen - this.hardCutSearchWindowSamples,
+    );
     const searchSpan = totalLen - searchStart;
     const energyWin = Math.min(this.hardCutEnergyWindowSamples, searchSpan);
 
@@ -358,7 +401,10 @@ export class VadChunker {
     return Math.max(minCut, Math.min(totalLen, cutIndex));
   }
 
-  private makeChunk(samples: Float32Array, reason: AudioChunk['reason']): AudioChunk {
+  private makeChunk(
+    samples: Float32Array,
+    reason: AudioChunk['reason'],
+  ): AudioChunk {
     return {
       samples,
       sampleRate: this.sampleRate,

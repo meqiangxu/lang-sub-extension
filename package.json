@@ -16,12 +16,23 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings=0 '**/*.ts' '**/*.mjs'",
+    "lint:fix": "eslint --fix '**/*.ts' '**/*.mjs'",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,mjs}": [
+      "eslint --max-warnings=0"
+    ]
   },
   "devDependencies": {
     "@types/chrome": "^0.0.287",
     "@types/node": "^22.13.0",
+    "gts": "^7.0.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.4.0",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.9"

@@ -1,10 +1,10 @@
-import { ContextBuffer } from '../core/context-buffer';
-import { GeminiProvider, ProviderError } from '../core/gemini-provider';
-import { type AudioChunk, VadChunker } from '../core/vad-chunker';
-import { encodeWavBase64 } from '../core/wav-encoder';
-import { API_CONFIG, AUDIO_CONFIG, createEmptyUsage } from '../shared/constants';
-import type { ActionResponse, RuntimeMessage } from '../shared/messages';
-import type { ExtensionSettings, SessionUsage } from '../shared/types';
+import {ContextBuffer} from '../core/context-buffer';
+import {GeminiProvider, ProviderError} from '../core/gemini-provider';
+import {type AudioChunk, VadChunker} from '../core/vad-chunker';
+import {encodeWavBase64} from '../core/wav-encoder';
+import {API_CONFIG, AUDIO_CONFIG, createEmptyUsage} from '../shared/constants';
+import type {ActionResponse, RuntimeMessage} from '../shared/messages';
+import type {ExtensionSettings, SessionUsage} from '../shared/types';
 
 interface QueuedChunk {
   seq: number;
@@ -50,7 +50,7 @@ function sendRuntimeMessageSafe(message: RuntimeMessage): void {
 
 function broadcastStatus(
   state: 'idle' | 'capturing' | 'error',
-  options?: { errorMessage?: string; statusBadge?: string },
+  options?: {errorMessage?: string; statusBadge?: string},
 ): void {
   sendRuntimeMessageSafe({
     type: 'STATUS_UPDATE',
@@ -58,7 +58,7 @@ function broadcastStatus(
     tabId: activeTabId ?? undefined,
     errorMessage: options?.errorMessage,
     statusBadge: options?.statusBadge,
-    usage: { ...usage },
+    usage: {...usage},
   });
 }
 
@@ -82,7 +82,7 @@ async function cleanupResources(): Promise<void> {
 
   if (workletNode) {
     try {
-      workletNode.port.postMessage({ type: 'STOP' });
+      workletNode.port.postMessage({type: 'STOP'});
       workletNode.port.onmessage = null;
       workletNode.disconnect();
     } catch {
@@ -126,13 +126,13 @@ async function cleanupResources(): Promise<void> {
 function enqueueChunk(chunk: AudioChunk): void {
   if (!isCapturing) return;
   nextSeq += 1;
-  pendingQueue.push({ seq: nextSeq, chunk });
+  pendingQueue.push({seq: nextSeq, chunk});
   drainQueue();
 }
 
 function dropStaleQueuedChunks(nowMs: number): void {
   pendingQueue = pendingQueue.filter(
-    (item) => nowMs - item.chunk.createdAt <= API_CONFIG.STALE_CHUNK_MS,
+    item => nowMs - item.chunk.createdAt <= API_CONFIG.STALE_CHUNK_MS,
   );
 }
 
@@ -153,7 +153,10 @@ function drainQueue(): void {
     return;
   }
 
-  while (inFlightCount < API_CONFIG.MAX_CONCURRENCY && pendingQueue.length > 0) {
+  while (
+    inFlightCount < API_CONFIG.MAX_CONCURRENCY &&
+    pendingQueue.length > 0
+  ) {
     const nextItem = pendingQueue.shift();
     if (!nextItem) break;
     if (Date.now() - nextItem.chunk.createdAt > API_CONFIG.STALE_CHUNK_MS) {
@@ -169,7 +172,12 @@ async function processChunk(item: QueuedChunk): Promise<void> {
   const settingsSnapshot = currentSettings;
   const tabIdSnapshot = activeTabId;
 
-  if (!isCapturing || !activeProvider || !settingsSnapshot || tabIdSnapshot === null) {
+  if (
+    !isCapturing ||
+    !activeProvider ||
+    !settingsSnapshot ||
+    tabIdSnapshot === null
+  ) {
     inFlightCount = Math.max(0, inFlightCount - 1);
     return;
   }
@@ -179,7 +187,10 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
   try {
     const audioDurationSec = item.chunk.durationMs / 1000;
-    const audioBase64 = encodeWavBase64(item.chunk.samples, item.chunk.sampleRate);
+    const audioBase64 = encodeWavBase64(
+      item.chunk.samples,
+      item.chunk.sampleRate,
+    );
     const contextPrompt = contextBuffer.format(
       settingsSnapshot.sourceLang,
       settingsSnapshot.targetLang,
@@ -211,7 +222,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
       estimatedCostUsd: usage.estimatedCostUsd + result.usage.estimatedCostUsd,
     };
 
-    broadcastStatus('capturing', { statusBadge: hadBadge ? '' : undefined });
+    broadcastStatus('capturing', {statusBadge: hadBadge ? '' : undefined});
 
     if (result.isSpeech && (result.translatedText || result.sourceText)) {
       // Out-of-order protection: discard older sequence responses so live subtitles never roll back
@@ -257,12 +268,14 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         rateLimitUntil = Date.now() + delayMs;
         dropStaleQueuedChunks(Date.now());
         currentStatusBadge = 'Rate limited, retrying...';
-        broadcastStatus('capturing', { statusBadge: currentStatusBadge });
+        broadcastStatus('capturing', {statusBadge: currentStatusBadge});
         return;
       }
 
       // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
-      console.warn(`[JP Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`);
+      console.warn(
+        `[JP Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
+      );
     } else {
       console.warn(`[JP Sub] Unexpected chunk #${item.seq} error:`, err);
     }
@@ -302,7 +315,9 @@ async function startCapture(
     // CRITICAL: Route captured tab audio back to speakers so playback is never muted
     source.connect(ctx.destination);
 
-    await ctx.audioWorklet.addModule(chrome.runtime.getURL('audio-processor.worklet.js'));
+    await ctx.audioWorklet.addModule(
+      chrome.runtime.getURL('audio-processor.worklet.js'),
+    );
     // numberOfOutputs: 0 guarantees Chromium pulls process() while making echo/double-audio impossible
     const worklet = new AudioWorkletNode(ctx, 'audio-capture-processor', {
       numberOfInputs: 1,
@@ -320,7 +335,7 @@ async function startCapture(
     workletNode = worklet;
 
     activeTabId = tabId;
-    currentSettings = { ...settings, overlayPos: { ...settings.overlayPos } };
+    currentSettings = {...settings, overlayPos: {...settings.overlayPos}};
     usage = createEmptyUsage();
     nextSeq = 0;
     lastRenderedSeq = 0;
@@ -339,7 +354,8 @@ async function startCapture(
     worklet.port.onmessage = (event: MessageEvent<WorkletPcmMessage>) => {
       if (!isCapturing || !vadChunker) return;
       const msg = event.data;
-      if (msg?.type !== 'PCM_FRAME' || !(msg.pcm instanceof Float32Array)) return;
+      if (msg?.type !== 'PCM_FRAME' || !(msg.pcm instanceof Float32Array))
+        return;
       const chunks = vadChunker.push(msg.pcm, msg.rms);
       for (const chunk of chunks) {
         enqueueChunk(chunk);
@@ -359,20 +375,22 @@ async function startCapture(
       };
     }
 
-    return { ok: true };
+    return {ok: true};
   } catch (err) {
     await cleanupResources();
     activeTabId = null;
     const message =
-      err instanceof Error ? err.message : 'Failed to capture tab audio stream.';
-    return { ok: false, error: message };
+      err instanceof Error
+        ? err.message
+        : 'Failed to capture tab audio stream.';
+    return {ok: false, error: message};
   }
 }
 
 async function stopCapture(): Promise<ActionResponse> {
   await cleanupResources();
   activeTabId = null;
-  return { ok: true };
+  return {ok: true};
 }
 
 function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
@@ -389,7 +407,10 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (typeof partial.vadThreshold === 'number' && vadChunker) {
     vadChunker.setThreshold(partial.vadThreshold);
   }
-  if (provider && (partial.apiKey !== undefined || partial.modelId !== undefined)) {
+  if (
+    provider &&
+    (partial.apiKey !== undefined || partial.modelId !== undefined)
+  ) {
     provider.updateConfig({
       apiKey: partial.apiKey,
       modelId: partial.modelId,
@@ -400,22 +421,26 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   }
 }
 
-chrome.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResponse) => {
-  if (message.type === 'OFFSCREEN_START') {
-    void startCapture(message.tabId, message.streamId, message.settings).then(sendResponse);
-    return true;
-  }
+chrome.runtime.onMessage.addListener(
+  (message: RuntimeMessage, _sender, sendResponse) => {
+    if (message.type === 'OFFSCREEN_START') {
+      void startCapture(message.tabId, message.streamId, message.settings).then(
+        sendResponse,
+      );
+      return true;
+    }
 
-  if (message.type === 'OFFSCREEN_STOP') {
-    void stopCapture().then(sendResponse);
-    return true;
-  }
+    if (message.type === 'OFFSCREEN_STOP') {
+      void stopCapture().then(sendResponse);
+      return true;
+    }
 
-  if (message.type === 'OFFSCREEN_UPDATE_SETTINGS') {
-    updateLiveSettings(message.settings);
-    sendResponse({ ok: true } satisfies ActionResponse);
+    if (message.type === 'OFFSCREEN_UPDATE_SETTINGS') {
+      updateLiveSettings(message.settings);
+      sendResponse({ok: true} satisfies ActionResponse);
+      return false;
+    }
+
     return false;
-  }
-
-  return false;
-});
+  },
+);

@@ -7,18 +7,30 @@ import type {
   TargetLang,
 } from './types';
 
-export type { DisplayMode, ExtensionSettings, MonthlyUsage, SessionState, SessionUsage, TargetLang };
+export type {
+  DisplayMode,
+  ExtensionSettings,
+  MonthlyUsage,
+  SessionState,
+  SessionUsage,
+  TargetLang,
+};
 
 export type RuntimeMessage =
   // Popup -> SW
-  | { type: 'START_CAPTURE'; tabId: number; streamId: string }
-  | { type: 'STOP_CAPTURE' }
-  | { type: 'GET_STATUS' }
-  | { type: 'SETTINGS_UPDATED'; settings: Partial<ExtensionSettings> }
+  | {type: 'START_CAPTURE'; tabId: number; streamId: string}
+  | {type: 'STOP_CAPTURE'}
+  | {type: 'GET_STATUS'}
+  | {type: 'SETTINGS_UPDATED'; settings: Partial<ExtensionSettings>}
   // SW -> Offscreen
-  | { type: 'OFFSCREEN_START'; tabId: number; streamId: string; settings: ExtensionSettings }
-  | { type: 'OFFSCREEN_STOP' }
-  | { type: 'OFFSCREEN_UPDATE_SETTINGS'; settings: Partial<ExtensionSettings> }
+  | {
+      type: 'OFFSCREEN_START';
+      tabId: number;
+      streamId: string;
+      settings: ExtensionSettings;
+    }
+  | {type: 'OFFSCREEN_STOP'}
+  | {type: 'OFFSCREEN_UPDATE_SETTINGS'; settings: Partial<ExtensionSettings>}
   // Offscreen -> SW -> Content / Popup
   | {
       type: 'SUBTITLE_UPDATE';

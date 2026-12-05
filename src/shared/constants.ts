@@ -1,21 +1,34 @@
-import type { ExtensionSettings, MonthlyUsage, SessionState, SessionUsage, SourceLang, TargetLang } from './types';
+import type {
+  ExtensionSettings,
+  MonthlyUsage,
+  SessionState,
+  SessionUsage,
+  SourceLang,
+  TargetLang,
+} from './types';
 
 export const DEFAULT_MODEL_ID = 'gemini-3-flash-preview';
 
-export const MODEL_PRESETS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Default)' },
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+export const MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> = [
+  {id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Default)'},
+  {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash'},
+  {id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite'},
+  {id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash'},
 ];
 
-export const SOURCE_LANG_CONFIG: Record<SourceLang, { name: string; tag: string }> = {
-  ja: { name: 'Japanese', tag: 'JA' },
+export const SOURCE_LANG_CONFIG: Record<
+  SourceLang,
+  {name: string; tag: string}
+> = {
+  ja: {name: 'Japanese', tag: 'JA'},
 };
 
-export const TARGET_LANG_CONFIG: Record<TargetLang, { name: string; tag: string; shortLabel: string }> = {
-  'zh-CN': { name: 'Simplified Chinese', tag: 'ZH', shortLabel: '中' },
-  en: { name: 'English', tag: 'EN', shortLabel: 'EN' },
+export const TARGET_LANG_CONFIG: Record<
+  TargetLang,
+  {name: string; tag: string; shortLabel: string}
+> = {
+  'zh-CN': {name: 'Simplified Chinese', tag: 'ZH', shortLabel: '中'},
+  en: {name: 'English', tag: 'EN', shortLabel: 'EN'},
 };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -27,7 +40,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   fontSize: 22,
   bgOpacity: 0.78,
   vadThreshold: 0.012,
-  overlayPos: { xPercent: 50, yPercent: 88 },
+  overlayPos: {xPercent: 50, yPercent: 88},
 };
 
 export const AUDIO_CONFIG = {
@@ -92,7 +105,9 @@ export function getCurrentMonthKey(date: Date = new Date()): string {
   return `${year}-${month}`;
 }
 
-export function createEmptyMonthlyUsage(monthKey: string = getCurrentMonthKey()): MonthlyUsage {
+export function createEmptyMonthlyUsage(
+  monthKey: string = getCurrentMonthKey(),
+): MonthlyUsage {
   return {
     monthKey,
     ...createEmptyUsage(),
@@ -111,8 +126,14 @@ export function estimateCostUsd(params: {
   textInputTokens: number;
   candidatesTokens: number;
 }): number {
-  const audioCost = (Math.max(0, params.audioInputTokens) / 1_000_000) * PRICING_USD_PER_MILLION.AUDIO_INPUT;
-  const textInCost = (Math.max(0, params.textInputTokens) / 1_000_000) * PRICING_USD_PER_MILLION.TEXT_INPUT;
-  const textOutCost = (Math.max(0, params.candidatesTokens) / 1_000_000) * PRICING_USD_PER_MILLION.TEXT_OUTPUT;
+  const audioCost =
+    (Math.max(0, params.audioInputTokens) / 1_000_000) *
+    PRICING_USD_PER_MILLION.AUDIO_INPUT;
+  const textInCost =
+    (Math.max(0, params.textInputTokens) / 1_000_000) *
+    PRICING_USD_PER_MILLION.TEXT_INPUT;
+  const textOutCost =
+    (Math.max(0, params.candidatesTokens) / 1_000_000) *
+    PRICING_USD_PER_MILLION.TEXT_OUTPUT;
   return audioCost + textInCost + textOutCost;
 }

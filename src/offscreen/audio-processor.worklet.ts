@@ -11,7 +11,9 @@ declare class AudioWorkletProcessor {
 
 declare function registerProcessor(
   name: string,
-  processorCtor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor,
+  processorCtor: new (
+    options?: AudioWorkletNodeOptions,
+  ) => AudioWorkletProcessor,
 ): void;
 
 declare const sampleRate: number;
@@ -48,7 +50,7 @@ class AudioCaptureProcessor extends AudioWorkletProcessor {
     this.passthrough = Math.abs(this.ratio - 1) < 1e-4;
     this.frameBuffer = new Float32Array(this.frameSamples);
 
-    this.port.onmessage = (event: MessageEvent<{ type?: string }>) => {
+    this.port.onmessage = (event: MessageEvent<{type?: string}>) => {
       if (event.data?.type === 'STOP') {
         this.active = false;
       }

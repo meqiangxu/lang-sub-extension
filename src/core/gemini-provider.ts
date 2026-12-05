@@ -5,7 +5,7 @@ import {
   SOURCE_LANG_CONFIG,
   TARGET_LANG_CONFIG,
 } from '../shared/constants';
-import type { SourceLang, TargetLang } from '../shared/types';
+import type {SourceLang, TargetLang} from '../shared/types';
 
 export interface TranslateAudioRequest {
   audioBase64: string;
@@ -42,7 +42,7 @@ export interface ModelInfo {
 export interface TranslatorProvider {
   translateAudio(request: TranslateAudioRequest): Promise<TranslationResult>;
   listModels?(signal?: AbortSignal): Promise<ModelInfo[]>;
-  testConnection?(signal?: AbortSignal): Promise<{ ok: boolean; error?: string }>;
+  testConnection?(signal?: AbortSignal): Promise<{ok: boolean; error?: string}>;
 }
 
 export type ProviderErrorCode =
@@ -87,7 +87,7 @@ interface GeminiUsageMetadata {
 interface GeminiGenerateResponse {
   candidates?: Array<{
     content?: {
-      parts?: Array<{ text?: string }>;
+      parts?: Array<{text?: string}>;
     };
     finishReason?: string;
   }>;
@@ -108,7 +108,10 @@ interface GeminiListModelsResponse {
   }>;
 }
 
-function buildSystemInstruction(sourceLang: SourceLang, targetLang: TargetLang): string {
+function buildSystemInstruction(
+  sourceLang: SourceLang,
+  targetLang: TargetLang,
+): string {
   const sourceName = SOURCE_LANG_CONFIG[sourceLang].name;
   const targetName = TARGET_LANG_CONFIG[targetLang].name;
   return [
@@ -139,7 +142,10 @@ function extractUsage(
   usageMetadata: GeminiUsageMetadata | undefined,
   audioDurationSec: number,
 ): TokenUsage {
-  const fallbackAudioTokens = Math.max(0, Math.round(audioDurationSec * AUDIO_TOKENS_PER_SECOND));
+  const fallbackAudioTokens = Math.max(
+    0,
+    Math.round(audioDurationSec * AUDIO_TOKENS_PER_SECOND),
+  );
 
   if (!usageMetadata || typeof usageMetadata.promptTokenCount !== 'number') {
     const estimatedCostUsd = estimateCostUsd({
@@ -162,7 +168,10 @@ function extractUsage(
   let audioInputTokens = 0;
   let textInputTokens = 0;
 
-  if (Array.isArray(usageMetadata.promptTokensDetails) && usageMetadata.promptTokensDetails.length > 0) {
+  if (
+    Array.isArray(usageMetadata.promptTokensDetails) &&
+    usageMetadata.promptTokensDetails.length > 0
+  ) {
     for (const detail of usageMetadata.promptTokensDetails) {
       const count = Math.max(0, detail.tokenCount ?? 0);
       if (detail.modality?.toUpperCase() === 'AUDIO') {
@@ -203,18 +212,31 @@ function parseStructuredSubtitleJson(rawText: string): {
   let cleaned = rawText.trim();
   // Strip accidental markdown fences if returned despite responseMimeType
   if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    cleaned = cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new ProviderError('PARSE_ERROR', 'Failed to parse Gemini JSON subtitle response', undefined, false);
+    throw new ProviderError(
+      'PARSE_ERROR',
+      'Failed to parse Gemini JSON subtitle response',
+      undefined,
+      false,
+    );
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    throw new ProviderError('PARSE_ERROR', 'Gemini response JSON is not an object', undefined, false);
+    throw new ProviderError(
+      'PARSE_ERROR',
+      'Gemini response JSON is not an object',
+      undefined,
+      false,
+    );
   }
 
   const record = parsed as Record<string, unknown>;
@@ -264,15 +286,23 @@ export class GeminiProvider implements TranslatorProvider {
     this.apiKey = config.apiKey;
     this.modelId = config.modelId;
     this.timeoutMs = config.timeoutMs ?? API_CONFIG.REQUEST_TIMEOUT_MS;
-    this.baseUrl = (config.baseUrl ?? API_CONFIG.GEMINI_API_BASE).replace(/\/+$/, '');
+    this.baseUrl = (config.baseUrl ?? API_CONFIG.GEMINI_API_BASE).replace(
+      /\/+$/,
+      '',
+    );
     this.fetchFn = config.fetchFn ?? ((...args) => globalThis.fetch(...args));
   }
 
-  updateConfig(config: Partial<Pick<GeminiProviderConfig, 'apiKey' | 'modelId'>>): void {
+  updateConfig(
+    config: Partial<Pick<GeminiProviderConfig, 'apiKey' | 'modelId'>>,
+  ): void {
     if (typeof config.apiKey === 'string') {
       this.apiKey = config.apiKey;
     }
-    if (typeof config.modelId === 'string' && config.modelId.trim().length > 0) {
+    if (
+      typeof config.modelId === 'string' &&
+      config.modelId.trim().length > 0
+    ) {
       this.modelId = config.modelId.trim();
     }
   }
@@ -281,9 +311,16 @@ export class GeminiProvider implements TranslatorProvider {
     return this.unsupportedThinkingModels.has(modelId);
   }
 
-  async translateAudio(request: TranslateAudioRequest): Promise<TranslationResult> {
+  async translateAudio(
+    request: TranslateAudioRequest,
+  ): Promise<TranslationResult> {
     if (!this.apiKey.trim()) {
-      throw new ProviderError('AUTH_ERROR', 'Invalid API Key or Permission Denied', 401, false);
+      throw new ProviderError(
+        'AUTH_ERROR',
+        'Invalid API Key or Permission Denied',
+        401,
+        false,
+      );
     }
 
     const startedAt = Date.now();
@@ -291,7 +328,12 @@ export class GeminiProvider implements TranslatorProvider {
     const includeThinking = !this.unsupportedThinkingModels.has(currentModel);
 
     try {
-      return await this.executeGenerateContent(request, currentModel, includeThinking, startedAt);
+      return await this.executeGenerateContent(
+        request,
+        currentModel,
+        includeThinking,
+        startedAt,
+      );
     } catch (err) {
       // Automatic one-time fallback if the model rejects thinkingConfig with HTTP 400
       if (
@@ -301,7 +343,12 @@ export class GeminiProvider implements TranslatorProvider {
         err.status === 400
       ) {
         this.unsupportedThinkingModels.add(currentModel);
-        return await this.executeGenerateContent(request, currentModel, false, startedAt);
+        return await this.executeGenerateContent(
+          request,
+          currentModel,
+          false,
+          startedAt,
+        );
       }
       throw err;
     }
@@ -309,7 +356,12 @@ export class GeminiProvider implements TranslatorProvider {
 
   async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
     if (!this.apiKey.trim()) {
-      throw new ProviderError('AUTH_ERROR', 'Invalid API Key or Permission Denied', 401, false);
+      throw new ProviderError(
+        'AUTH_ERROR',
+        'Invalid API Key or Permission Denied',
+        401,
+        false,
+      );
     }
 
     const url = `${this.baseUrl}/models?pageSize=100`;
@@ -331,12 +383,12 @@ export class GeminiProvider implements TranslatorProvider {
     const data = (await response.json()) as GeminiListModelsResponse;
     const models = data.models ?? [];
     return models
-      .filter((m) => {
+      .filter(m => {
         const name = m.name ?? '';
         const methods = m.supportedGenerationMethods ?? [];
         return name.includes('gemini') && methods.includes('generateContent');
       })
-      .map((m) => {
+      .map(m => {
         const id = (m.name ?? '').replace(/^models\//, '');
         return {
           id,
@@ -346,9 +398,11 @@ export class GeminiProvider implements TranslatorProvider {
       });
   }
 
-  async testConnection(signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
+  async testConnection(
+    signal?: AbortSignal,
+  ): Promise<{ok: boolean; error?: string}> {
     if (!this.apiKey.trim()) {
-      return { ok: false, error: 'API Key is empty.' };
+      return {ok: false, error: 'API Key is empty.'};
     }
 
     const url = `${this.baseUrl}/models/${encodeURIComponent(this.modelId)}`;
@@ -365,22 +419,32 @@ export class GeminiProvider implements TranslatorProvider {
       );
 
       if (response.ok) {
-        return { ok: true };
+        return {ok: true};
       }
 
       const bodyText = await response.text().catch(() => '');
-      if (response.status === 401 || response.status === 403 || isApiKeyInvalidBody(bodyText)) {
-        return { ok: false, error: 'Invalid API Key or Permission Denied.' };
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        isApiKeyInvalidBody(bodyText)
+      ) {
+        return {ok: false, error: 'Invalid API Key or Permission Denied.'};
       }
       if (response.status === 404) {
-        return { ok: false, error: `Model "${this.modelId}" not found. Click Refresh Models.` };
+        return {
+          ok: false,
+          error: `Model "${this.modelId}" not found. Click Refresh Models.`,
+        };
       }
-      return { ok: false, error: `API returned HTTP ${response.status}.` };
+      return {ok: false, error: `API returned HTTP ${response.status}.`};
     } catch (err) {
       if (err instanceof ProviderError) {
-        return { ok: false, error: err.message };
+        return {ok: false, error: err.message};
       }
-      return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Network error.',
+      };
     }
   }
 
@@ -398,27 +462,40 @@ export class GeminiProvider implements TranslatorProvider {
       responseSchema: {
         type: 'OBJECT',
         properties: {
-          is_speech: { type: 'BOOLEAN' },
-          source_text: { type: 'STRING' },
-          translated_text: { type: 'STRING' },
+          is_speech: {type: 'BOOLEAN'},
+          source_text: {type: 'STRING'},
+          translated_text: {type: 'STRING'},
         },
         required: ['is_speech', 'source_text', 'translated_text'],
       },
     };
 
     if (includeThinkingConfig) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      generationConfig.thinkingConfig = {thinkingBudget: 0};
     }
 
     const payload = {
       systemInstruction: {
-        parts: [{ text: buildSystemInstruction(request.sourceLang, request.targetLang) }],
+        parts: [
+          {
+            text: buildSystemInstruction(
+              request.sourceLang,
+              request.targetLang,
+            ),
+          },
+        ],
       },
       contents: [
         {
           role: 'user',
           parts: [
-            { text: buildUserPrompt(request.sourceLang, request.targetLang, request.contextPrompt) },
+            {
+              text: buildUserPrompt(
+                request.sourceLang,
+                request.targetLang,
+                request.contextPrompt,
+              ),
+            },
             {
               inlineData: {
                 mimeType: request.mimeType,
@@ -452,7 +529,12 @@ export class GeminiProvider implements TranslatorProvider {
     try {
       data = (await response.json()) as GeminiGenerateResponse;
     } catch {
-      throw new ProviderError('PARSE_ERROR', 'Invalid JSON envelope from Gemini API', response.status, false);
+      throw new ProviderError(
+        'PARSE_ERROR',
+        'Invalid JSON envelope from Gemini API',
+        response.status,
+        false,
+      );
     }
 
     const usage = extractUsage(data.usageMetadata, request.audioDurationSec);
@@ -460,7 +542,7 @@ export class GeminiProvider implements TranslatorProvider {
 
     const parts = data.candidates?.[0]?.content?.parts;
     const rawText = parts
-      ?.map((p) => p.text ?? '')
+      ?.map(p => p.text ?? '')
       .join('')
       .trim();
 
@@ -504,7 +586,7 @@ export class GeminiProvider implements TranslatorProvider {
         clearTimeout(timer);
         throw new ProviderError('TIMEOUT', 'Request aborted', undefined, false);
       }
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      externalSignal.addEventListener('abort', onExternalAbort, {once: true});
     }
 
     try {
@@ -525,7 +607,12 @@ export class GeminiProvider implements TranslatorProvider {
         throw new ProviderError('TIMEOUT', 'Request aborted', undefined, false);
       }
       if (err instanceof DOMException && err.name === 'AbortError') {
-        throw new ProviderError('TIMEOUT', 'Gemini API request timed out', undefined, true);
+        throw new ProviderError(
+          'TIMEOUT',
+          'Gemini API request timed out',
+          undefined,
+          true,
+        );
       }
       throw new ProviderError(
         'NETWORK_ERROR',
@@ -543,7 +630,11 @@ export class GeminiProvider implements TranslatorProvider {
     const bodyText = await response.text().catch(() => '');
     const status = response.status;
 
-    if (status === 401 || status === 403 || (status === 400 && isApiKeyInvalidBody(bodyText))) {
+    if (
+      status === 401 ||
+      status === 403 ||
+      (status === 400 && isApiKeyInvalidBody(bodyText))
+    ) {
       throw new ProviderError(
         'AUTH_ERROR',
         'Invalid API Key or Permission Denied',
@@ -553,7 +644,12 @@ export class GeminiProvider implements TranslatorProvider {
     }
 
     if (status === 429) {
-      throw new ProviderError('RATE_LIMIT', 'Rate limited by Gemini API', status, true);
+      throw new ProviderError(
+        'RATE_LIMIT',
+        'Rate limited by Gemini API',
+        status,
+        true,
+      );
     }
 
     if (status === 400) {

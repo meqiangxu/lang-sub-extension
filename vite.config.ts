@@ -1,8 +1,8 @@
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { build, type Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import {copyFileSync, mkdirSync} from 'node:fs';
+import {dirname, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {build, type Plugin} from 'vite';
+import {defineConfig} from 'vitest/config';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const distDir = resolve(rootDir, 'dist');
@@ -12,19 +12,32 @@ function extensionBundlePlugin(): Plugin {
     name: 'extension-bundle-plugin',
     apply: 'build',
     async closeBundle() {
-      mkdirSync(distDir, { recursive: true });
+      mkdirSync(distDir, {recursive: true});
 
       // Copy manifest and static HTML/CSS entry shells into dist/
-      copyFileSync(resolve(rootDir, 'manifest.json'), resolve(distDir, 'manifest.json'));
-      copyFileSync(resolve(rootDir, 'src/popup/popup.html'), resolve(distDir, 'popup.html'));
-      copyFileSync(resolve(rootDir, 'src/popup/popup.css'), resolve(distDir, 'popup.css'));
+      copyFileSync(
+        resolve(rootDir, 'manifest.json'),
+        resolve(distDir, 'manifest.json'),
+      );
+      copyFileSync(
+        resolve(rootDir, 'src/popup/popup.html'),
+        resolve(distDir, 'popup.html'),
+      );
+      copyFileSync(
+        resolve(rootDir, 'src/popup/popup.css'),
+        resolve(distDir, 'popup.css'),
+      );
       copyFileSync(
         resolve(rootDir, 'src/offscreen/offscreen.html'),
         resolve(distDir, 'offscreen.html'),
       );
 
       // Build self-contained IIFE bundles with zero external imports
-      const standaloneEntries: Array<{ name: string; entry: string; fileName: string }> = [
+      const standaloneEntries: Array<{
+        name: string;
+        entry: string;
+        fileName: string;
+      }> = [
         {
           name: 'JpSubContent',
           entry: resolve(rootDir, 'src/content/content.ts'),

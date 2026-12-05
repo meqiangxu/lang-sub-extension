@@ -1,6 +1,7 @@
 # JP Video Live Subtitles (`lang-sub-extension`)
 
 [![CI](https://github.com/meqiangxu/lang-sub-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/meqiangxu/lang-sub-extension/actions/workflows/ci.yml)
+[![Code Style: Google](https://img.shields.io/badge/code%20style-google-blueviolet.svg)](https://github.com/google/gts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
 
@@ -52,10 +53,13 @@ See [tech_spec.md](tech_spec.md) for the full architecture and design specificat
 # 1. Install dependencies
 npm ci
 
-# 2. Run unit tests
+# 2. Check Google TypeScript Style (gts)
+npm run lint
+
+# 3. Run unit tests
 npm test
 
-# 3. Typecheck and build production bundle into dist/
+# 4. Typecheck and build production bundle into dist/
 npm run build
 ```
 

@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { GeminiProvider, ProviderError } from '../src/core/gemini-provider';
+import {describe, expect, it, vi} from 'vitest';
+import {GeminiProvider, ProviderError} from '../src/core/gemini-provider';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {'Content-Type': 'application/json'},
   });
 }
 
@@ -31,8 +31,8 @@ describe('gemini-provider', () => {
           promptTokenCount: 260,
           candidatesTokenCount: 30,
           promptTokensDetails: [
-            { modality: 'AUDIO', tokenCount: 160 },
-            { modality: 'TEXT', tokenCount: 100 },
+            {modality: 'AUDIO', tokenCount: 160},
+            {modality: 'TEXT', tokenCount: 100},
           ],
         },
       }),
@@ -59,11 +59,15 @@ describe('gemini-provider', () => {
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
     );
     expect(String(url)).not.toContain('key=');
-    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe('test-api-key');
+    expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe(
+      'test-api-key',
+    );
 
     const sentBody = JSON.parse(String(init?.body));
     expect(sentBody.generationConfig.responseMimeType).toBe('application/json');
-    expect(sentBody.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(sentBody.generationConfig.thinkingConfig).toEqual({
+      thinkingBudget: 0,
+    });
     expect(sentBody.contents[0].parts[0].text).toContain('Recent context:');
     expect(sentBody.contents[0].parts[1].inlineData).toEqual({
       mimeType: 'audio/wav',
@@ -131,7 +135,12 @@ describe('gemini-provider', () => {
       // 1st call fails with 400 because model rejects thinkingConfig
       .mockResolvedValueOnce(
         jsonResponse(
-          { error: { code: 400, message: 'Unknown name "thinkingConfig" in generationConfig' } },
+          {
+            error: {
+              code: 400,
+              message: 'Unknown name "thinkingConfig" in generationConfig',
+            },
+          },
           400,
         ),
       )
@@ -198,7 +207,9 @@ describe('gemini-provider', () => {
 
     const bodyAttempt1 = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     const bodyAttempt2 = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
-    expect(bodyAttempt1.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(bodyAttempt1.generationConfig.thinkingConfig).toEqual({
+      thinkingBudget: 0,
+    });
     expect(bodyAttempt2.generationConfig.thinkingConfig).toBeUndefined();
 
     // 2nd request should only fire 1 fetch without thinkingConfig
@@ -218,7 +229,9 @@ describe('gemini-provider', () => {
   it('maps 401/403 and 400 API_KEY_INVALID to non-retryable AUTH_ERROR', async () => {
     const fetch401 = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'Unauthorized' } }, 401));
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'Unauthorized'}}, 401),
+      );
 
     const provider = new GeminiProvider({
       apiKey: 'bad-key',
@@ -244,7 +257,10 @@ describe('gemini-provider', () => {
     const fetchInvalid400 = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        jsonResponse({ error: { status: 'INVALID_ARGUMENT', message: 'API_KEY_INVALID' } }, 400),
+        jsonResponse(
+          {error: {status: 'INVALID_ARGUMENT', message: 'API_KEY_INVALID'}},
+          400,
+        ),
       );
     const provider2 = new GeminiProvider({
       apiKey: 'bad-key',
@@ -271,7 +287,9 @@ describe('gemini-provider', () => {
   it('maps 429 to retryable RATE_LIMIT error', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ error: { message: 'Resource exhausted' } }, 429));
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'Resource exhausted'}}, 429),
+      );
 
     const provider = new GeminiProvider({
       apiKey: 'test-api-key',
@@ -327,7 +345,7 @@ describe('gemini-provider', () => {
   it('throws PARSE_ERROR on malformed subtitle JSON', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
-        candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
+        candidates: [{content: {parts: [{text: '{not valid json'}]}}],
       }),
     );
 
@@ -367,7 +385,9 @@ describe('gemini-provider', () => {
           ],
         }),
       )
-      .mockResolvedValueOnce(jsonResponse({ name: 'models/gemini-3-flash-preview' }, 200));
+      .mockResolvedValueOnce(
+        jsonResponse({name: 'models/gemini-3-flash-preview'}, 200),
+      );
 
     const provider = new GeminiProvider({
       apiKey: 'test-api-key',
@@ -385,6 +405,6 @@ describe('gemini-provider', () => {
     ]);
 
     const testRes = await provider.testConnection();
-    expect(testRes).toEqual({ ok: true });
+    expect(testRes).toEqual({ok: true});
   });
 });
