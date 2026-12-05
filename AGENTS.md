@@ -17,7 +17,9 @@ description: Engineering guardrails, Google TypeScript Style (gts), MV3 bundle i
 
 ## Git, Tickets & Code Review
 - `main` is protected by `CI / Test & Build`, `.github/CODEOWNERS` (`@meqiangxu`), and PR review rules. Never commit or push directly to `main`; always work on a topic branch (`feat/...`, `fix/...`, `chore/...`) and link tickets with `Closes #<issue>`.
-- **Never directly merge any PR to `main`**—not even the repo owner's or an agent-created PR, and never pass `--admin` unilaterally. Every PR MUST remain open for code review until it receives an explicit GitHub PR Approval (`APPROVED`) or explicit **LGTM** from the user.
+- **No auto-merging**: Never auto-merge any PR to `main` right after opening it or right after CI turns green.
+  - **PRs from `@meqiangxu` (repo owner)**: No GitHub approval is required, so the PR can be merged once `@meqiangxu` has had a chance to review it and explicitly confirms (or merges it on GitHub).
+  - **PRs from other contributors**: An explicit GitHub PR Approval (`APPROVED`) from `@meqiangxu` (`CODEOWNERS`) is strictly required; never use `--admin` to bypass review.
 - Do not bypass Husky `.husky/pre-commit` (`lint-staged` + `typecheck`) or `.husky/pre-push` (`lint` + `typecheck` + `test`) hooks.
 
 ## Security & Privacy

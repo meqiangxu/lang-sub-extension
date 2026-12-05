@@ -31,17 +31,13 @@ description: >-
    gh pr create --base main --head <branch> --title "<title>" --body "<body>"
    ```
 
-## 4. Watching CI & Waiting for LGTM / Approval
+## 4. Watching CI & Merge Policy
 - GitHub Actions takes a few seconds to register check runs after `gh pr create`; calling `gh pr checks --watch` immediately may fail with `no checks reported`. Wait for `gh run list --branch <branch> --limit 1` to show a run (or sleep ~5s) before running:
   ```bash
   gh pr checks <pr-number> --watch --interval 5
   ```
 - Confirm `CI / Test & Build` passes (`npm run lint`, `typecheck`, `test`, `build`, and standalone IIFE verification).
-- **Stop and request review**: Never directly merge any PR to `main` (not even the repo owner's or an agent-created PR). Share the PR link and summary, and wait for either:
-  1. An explicit GitHub PR Approval (`reviewDecision == "APPROVED"`), **or**
-  2. An explicit **LGTM** / merge confirmation from the user.
-- Only after receiving explicit approval / LGTM, merge via:
-  ```bash
-  gh pr merge <pr-number> --squash --delete-branch
-  ```
-  (Only pass `--admin` if the user explicitly gave LGTM on a single-maintainer PR where GitHub disallows self-approval.)
+- **Never auto-merge**: Stop after opening the PR and verifying CI is green, then share the PR link and summary so `@meqiangxu` has a chance to look at it.
+- Merge rules by PR author:
+  - **Owner PRs (`@meqiangxu`)**: No GitHub approval is needed (`enforce_admins: false`), but wait for `@meqiangxu` to look at the PR and either merge on GitHub or explicitly ask you to merge (`gh pr merge <pr-number> --squash --delete-branch --admin`).
+  - **Contributor PRs (others)**: Require explicit GitHub PR Approval (`reviewDecision == "APPROVED"`) before merging (`gh pr merge <pr-number> --squash --delete-branch`). Never bypass review with `--admin`.
