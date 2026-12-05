@@ -16,6 +16,7 @@ Closes #
 
 ## Verification Checklist
 
+- [ ] `npm run lint` (Google TypeScript Style `gts`) passes with 0 errors and 0 warnings
 - [ ] `npm run typecheck` passes with 0 errors
 - [ ] `npm test` passes all unit tests
 - [ ] `npm run build` produces clean `dist/` with standalone `content.js` & `audio-processor.worklet.js`

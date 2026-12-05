@@ -1,34 +1,44 @@
-import { describe, expect, it } from 'vitest';
-import { ContextBuffer } from '../src/core/context-buffer';
+import {describe, expect, it} from 'vitest';
+import {ContextBuffer} from '../src/core/context-buffer';
 
 describe('context-buffer', () => {
   it('caps at max N items using FIFO eviction', () => {
     const buffer = new ContextBuffer(3);
 
-    buffer.push({ sourceText: '一', translatedText: '1', isSpeech: true });
-    buffer.push({ sourceText: '二', translatedText: '2', isSpeech: true });
-    buffer.push({ sourceText: '三', translatedText: '3', isSpeech: true });
-    buffer.push({ sourceText: '四', translatedText: '4', isSpeech: true });
+    buffer.push({sourceText: '一', translatedText: '1', isSpeech: true});
+    buffer.push({sourceText: '二', translatedText: '2', isSpeech: true});
+    buffer.push({sourceText: '三', translatedText: '3', isSpeech: true});
+    buffer.push({sourceText: '四', translatedText: '4', isSpeech: true});
 
     expect(buffer.size).toBe(3);
     expect(buffer.getItems()).toEqual([
-      { sourceText: '二', translatedText: '2' },
-      { sourceText: '三', translatedText: '3' },
-      { sourceText: '四', translatedText: '4' },
+      {sourceText: '二', translatedText: '2'},
+      {sourceText: '三', translatedText: '3'},
+      {sourceText: '四', translatedText: '4'},
     ]);
   });
 
   it('ignores non-speech and empty entries', () => {
     const buffer = new ContextBuffer(4);
 
-    buffer.push({ sourceText: 'ノイズ', translatedText: '噪音', isSpeech: false });
-    buffer.push({ sourceText: '   ', translatedText: '', isSpeech: true });
+    buffer.push({
+      sourceText: 'ノイズ',
+      translatedText: '噪音',
+      isSpeech: false,
+    });
+    buffer.push({sourceText: '   ', translatedText: '', isSpeech: true});
     expect(buffer.size).toBe(0);
     expect(buffer.format('ja', 'zh-CN')).toBe('');
 
-    buffer.push({ sourceText: ' こんにちは ', translatedText: ' 你好 ', isSpeech: true });
+    buffer.push({
+      sourceText: ' こんにちは ',
+      translatedText: ' 你好 ',
+      isSpeech: true,
+    });
     expect(buffer.size).toBe(1);
-    expect(buffer.getItems()).toEqual([{ sourceText: 'こんにちは', translatedText: '你好' }]);
+    expect(buffer.getItems()).toEqual([
+      {sourceText: 'こんにちは', translatedText: '你好'},
+    ]);
   });
 
   it('formats sliding context cleanly for Simplified Chinese and English targets', () => {
@@ -54,7 +64,9 @@ describe('context-buffer', () => {
     );
 
     const formattedEn = buffer.format('ja', 'en');
-    expect(formattedEn).toContain('- [JA] 昨日の配信見た？ -> [EN] 你看昨天的直播了吗？');
+    expect(formattedEn).toContain(
+      '- [JA] 昨日の配信見た？ -> [EN] 你看昨天的直播了吗？',
+    );
 
     buffer.clear();
     expect(buffer.size).toBe(0);

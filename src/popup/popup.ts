@@ -1,4 +1,4 @@
-import { GeminiProvider, type ModelInfo } from '../core/gemini-provider';
+import {GeminiProvider, type ModelInfo} from '../core/gemini-provider';
 import {
   createEmptyUsage,
   DEFAULT_SETTINGS,
@@ -6,8 +6,16 @@ import {
   MONTHLY_BUDGET_REFERENCE_USD,
   STORAGE_KEYS,
 } from '../shared/constants';
-import type { ActionResponse, RuntimeMessage, StatusResponse } from '../shared/messages';
-import { loadMonthlyUsage, loadSettings, resetMonthlyUsage } from '../shared/storage';
+import type {
+  ActionResponse,
+  RuntimeMessage,
+  StatusResponse,
+} from '../shared/messages';
+import {
+  loadMonthlyUsage,
+  loadSettings,
+  resetMonthlyUsage,
+} from '../shared/storage';
 import type {
   DisplayMode,
   ExtensionSettings,
@@ -21,7 +29,9 @@ const CUSTOM_MODEL_VALUE = '__custom__';
 
 const els = {
   statusPill: document.getElementById('status-pill') as HTMLSpanElement,
-  toggleCaptureBtn: document.getElementById('toggle-capture-btn') as HTMLButtonElement,
+  toggleCaptureBtn: document.getElementById(
+    'toggle-capture-btn',
+  ) as HTMLButtonElement,
   errorBanner: document.getElementById('error-banner') as HTMLDivElement,
   badgeBanner: document.getElementById('badge-banner') as HTMLDivElement,
   apiKeyInput: document.getElementById('api-key-input') as HTMLInputElement,
@@ -29,35 +39,55 @@ const els = {
   testKeyBtn: document.getElementById('test-key-btn') as HTMLButtonElement,
   keyTestStatus: document.getElementById('key-test-status') as HTMLSpanElement,
   modelSelect: document.getElementById('model-select') as HTMLSelectElement,
-  refreshModelsBtn: document.getElementById('refresh-models-btn') as HTMLButtonElement,
-  modelCustomInput: document.getElementById('model-custom-input') as HTMLInputElement,
-  targetLangSelect: document.getElementById('target-lang-select') as HTMLSelectElement,
-  displayModeSelect: document.getElementById('display-mode-select') as HTMLSelectElement,
+  refreshModelsBtn: document.getElementById(
+    'refresh-models-btn',
+  ) as HTMLButtonElement,
+  modelCustomInput: document.getElementById(
+    'model-custom-input',
+  ) as HTMLInputElement,
+  targetLangSelect: document.getElementById(
+    'target-lang-select',
+  ) as HTMLSelectElement,
+  displayModeSelect: document.getElementById(
+    'display-mode-select',
+  ) as HTMLSelectElement,
   fontSizeRange: document.getElementById('font-size-range') as HTMLInputElement,
   fontSizeVal: document.getElementById('font-size-val') as HTMLSpanElement,
-  bgOpacityRange: document.getElementById('bg-opacity-range') as HTMLInputElement,
+  bgOpacityRange: document.getElementById(
+    'bg-opacity-range',
+  ) as HTMLInputElement,
   bgOpacityVal: document.getElementById('bg-opacity-val') as HTMLSpanElement,
-  vadThresholdRange: document.getElementById('vad-threshold-range') as HTMLInputElement,
-  vadThresholdVal: document.getElementById('vad-threshold-val') as HTMLSpanElement,
+  vadThresholdRange: document.getElementById(
+    'vad-threshold-range',
+  ) as HTMLInputElement,
+  vadThresholdVal: document.getElementById(
+    'vad-threshold-val',
+  ) as HTMLSpanElement,
   sessionAudioVal: document.getElementById('session-audio-val') as HTMLElement,
   sessionCostVal: document.getElementById('session-cost-val') as HTMLElement,
   sessionReqVal: document.getElementById('session-req-val') as HTMLElement,
-  sessionTokensVal: document.getElementById('session-tokens-val') as HTMLElement,
+  sessionTokensVal: document.getElementById(
+    'session-tokens-val',
+  ) as HTMLElement,
   monthlyLabel: document.getElementById('monthly-label') as HTMLSpanElement,
   monthlyCostVal: document.getElementById('monthly-cost-val') as HTMLElement,
-  monthlyProgressFill: document.getElementById('monthly-progress-fill') as HTMLDivElement,
-  resetMonthlyBtn: document.getElementById('reset-monthly-btn') as HTMLButtonElement,
+  monthlyProgressFill: document.getElementById(
+    'monthly-progress-fill',
+  ) as HTMLDivElement,
+  resetMonthlyBtn: document.getElementById(
+    'reset-monthly-btn',
+  ) as HTMLButtonElement,
 };
 
 let currentSettings: ExtensionSettings = {
   ...DEFAULT_SETTINGS,
-  overlayPos: { ...DEFAULT_SETTINGS.overlayPos },
+  overlayPos: {...DEFAULT_SETTINGS.overlayPos},
 };
 let currentSession: SessionState = {
   state: 'idle',
   usage: createEmptyUsage(),
 };
-let availableModels: Array<{ id: string; label: string }> = [...MODEL_PRESETS];
+let availableModels: Array<{id: string; label: string}> = [...MODEL_PRESETS];
 let isBusy = false;
 
 function formatDuration(seconds: number): string {
@@ -104,7 +134,10 @@ function showStatusBadge(badge: string | null | undefined): void {
   }
 }
 
-function setKeyTestStatus(text: string, variant: 'ok' | 'err' | 'muted' = 'muted'): void {
+function setKeyTestStatus(
+  text: string,
+  variant: 'ok' | 'err' | 'muted' = 'muted',
+): void {
   els.keyTestStatus.textContent = text;
   els.keyTestStatus.className = `inline-status ${variant}`;
 }
@@ -136,7 +169,7 @@ function renderModelOptions(selectedModelId: string): void {
 }
 
 function renderSettings(settings: ExtensionSettings): void {
-  currentSettings = { ...settings, overlayPos: { ...settings.overlayPos } };
+  currentSettings = {...settings, overlayPos: {...settings.overlayPos}};
   els.apiKeyInput.value = settings.apiKey;
   renderModelOptions(settings.modelId);
   els.targetLangSelect.value = settings.targetLang;
@@ -156,13 +189,18 @@ function renderSessionUsage(usage: SessionUsage): void {
   els.sessionAudioVal.textContent = formatDuration(usage.audioSecondsSent);
   els.sessionCostVal.textContent = formatUsd(usage.estimatedCostUsd);
   els.sessionReqVal.textContent = String(usage.requestCount);
-  els.sessionTokensVal.textContent = formatTokens(usage.promptTokens + usage.candidatesTokens);
+  els.sessionTokensVal.textContent = formatTokens(
+    usage.promptTokens + usage.candidatesTokens,
+  );
 }
 
 function renderMonthlyUsage(monthly: MonthlyUsage): void {
   els.monthlyLabel.textContent = `Month (${monthly.monthKey}): ${formatDuration(monthly.audioSecondsSent)}`;
   els.monthlyCostVal.textContent = `${formatUsd(monthly.estimatedCostUsd)} / $${MONTHLY_BUDGET_REFERENCE_USD.toFixed(2)}`;
-  const pct = Math.min(100, (monthly.estimatedCostUsd / MONTHLY_BUDGET_REFERENCE_USD) * 100);
+  const pct = Math.min(
+    100,
+    (monthly.estimatedCostUsd / MONTHLY_BUDGET_REFERENCE_USD) * 100,
+  );
   els.monthlyProgressFill.style.width = `${pct.toFixed(1)}%`;
 }
 
@@ -170,7 +208,11 @@ function renderSessionState(session: SessionState): void {
   currentSession = session;
   renderSessionUsage(session.usage);
 
-  els.statusPill.classList.remove('status-idle', 'status-capturing', 'status-error');
+  els.statusPill.classList.remove(
+    'status-idle',
+    'status-capturing',
+    'status-error',
+  );
 
   if (session.state === 'capturing') {
     els.statusPill.textContent = 'Capturing';
@@ -195,7 +237,9 @@ function renderSessionState(session: SessionState): void {
   }
 }
 
-async function persistSettings(partial: Partial<ExtensionSettings>): Promise<void> {
+async function persistSettings(
+  partial: Partial<ExtensionSettings>,
+): Promise<void> {
   currentSettings = {
     ...currentSettings,
     ...partial,
@@ -229,7 +273,7 @@ function isRestrictedUrl(url?: string): boolean {
 
 async function getTabMediaStreamId(tabId: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (streamId) => {
+    chrome.tabCapture.getMediaStreamId({targetTabId: tabId}, streamId => {
       const lastErr = chrome.runtime.lastError;
       if (lastErr) {
         reject(new Error(lastErr.message));
@@ -251,14 +295,17 @@ async function handleToggleCapture(): Promise<void> {
 
   try {
     if (currentSession.state === 'capturing') {
-      await chrome.runtime.sendMessage({ type: 'STOP_CAPTURE' } satisfies RuntimeMessage);
-      renderSessionState({ state: 'idle', usage: currentSession.usage });
+      await chrome.runtime.sendMessage({
+        type: 'STOP_CAPTURE',
+      } satisfies RuntimeMessage);
+      renderSessionState({state: 'idle', usage: currentSession.usage});
       showError(null);
       return;
     }
 
     const apiKey = els.apiKeyInput.value.trim();
-    const modelId = els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
+    const modelId =
+      els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
     if (!apiKey) {
       showError('Please enter your Gemini API Key first.');
       els.apiKeyInput.focus();
@@ -266,15 +313,20 @@ async function handleToggleCapture(): Promise<void> {
     }
 
     // Ensure latest API key and model ID are persisted before starting
-    await persistSettings({ apiKey, modelId });
+    await persistSettings({apiKey, modelId});
 
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [activeTab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
     if (!activeTab?.id) {
       showError('No active browser tab found.');
       return;
     }
     if (isRestrictedUrl(activeTab.url)) {
-      showError('Cannot capture audio on restricted Chrome system pages. Open a video tab first.');
+      showError(
+        'Cannot capture audio on restricted Chrome system pages. Open a video tab first.',
+      );
       return;
     }
 
@@ -298,7 +350,9 @@ async function handleToggleCapture(): Promise<void> {
       usage: createEmptyUsage(),
     });
   } catch (err) {
-    showError(err instanceof Error ? err.message : 'Failed to start subtitle capture.');
+    showError(
+      err instanceof Error ? err.message : 'Failed to start subtitle capture.',
+    );
   } finally {
     isBusy = false;
     els.toggleCaptureBtn.disabled = false;
@@ -315,9 +369,9 @@ async function handleTestKey(): Promise<void> {
 
   els.testKeyBtn.disabled = true;
   setKeyTestStatus('Testing...', 'muted');
-  await persistSettings({ apiKey, modelId });
+  await persistSettings({apiKey, modelId});
 
-  const provider = new GeminiProvider({ apiKey, modelId });
+  const provider = new GeminiProvider({apiKey, modelId});
   const result = await provider.testConnection();
 
   if (result.ok) {
@@ -341,7 +395,7 @@ async function handleRefreshModels(): Promise<void> {
   els.refreshModelsBtn.disabled = true;
   els.refreshModelsBtn.textContent = '...';
   setKeyTestStatus('Fetching models...', 'muted');
-  await persistSettings({ apiKey });
+  await persistSettings({apiKey});
 
   try {
     const provider = new GeminiProvider({
@@ -360,8 +414,13 @@ async function handleRefreshModels(): Promise<void> {
       }
     }
 
-    availableModels = Array.from(merged.entries()).map(([id, label]) => ({ id, label }));
-    renderModelOptions(els.modelCustomInput.value.trim() || currentSettings.modelId);
+    availableModels = Array.from(merged.entries()).map(([id, label]) => ({
+      id,
+      label,
+    }));
+    renderModelOptions(
+      els.modelCustomInput.value.trim() || currentSettings.modelId,
+    );
     setKeyTestStatus(`${fetched.length} models loaded`, 'ok');
     showError(null);
   } catch (err) {
@@ -387,7 +446,7 @@ function bindEvents(): void {
 
   els.apiKeyInput.addEventListener('change', () => {
     setKeyTestStatus('');
-    void persistSettings({ apiKey: els.apiKeyInput.value.trim() });
+    void persistSettings({apiKey: els.apiKeyInput.value.trim()});
   });
 
   els.testKeyBtn.addEventListener('click', () => {
@@ -405,39 +464,44 @@ function bindEvents(): void {
       return;
     }
     els.modelCustomInput.value = val;
-    void persistSettings({ modelId: val });
+    void persistSettings({modelId: val});
   });
 
   els.modelCustomInput.addEventListener('change', () => {
-    const modelId = els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
+    const modelId =
+      els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
     renderModelOptions(modelId);
-    void persistSettings({ modelId });
+    void persistSettings({modelId});
   });
 
   els.targetLangSelect.addEventListener('change', () => {
-    void persistSettings({ targetLang: els.targetLangSelect.value as TargetLang });
+    void persistSettings({
+      targetLang: els.targetLangSelect.value as TargetLang,
+    });
   });
 
   els.displayModeSelect.addEventListener('change', () => {
-    void persistSettings({ displayMode: els.displayModeSelect.value as DisplayMode });
+    void persistSettings({
+      displayMode: els.displayModeSelect.value as DisplayMode,
+    });
   });
 
   els.fontSizeRange.addEventListener('input', () => {
     const fontSize = Number(els.fontSizeRange.value);
     els.fontSizeVal.textContent = `${fontSize}px`;
-    void persistSettings({ fontSize });
+    void persistSettings({fontSize});
   });
 
   els.bgOpacityRange.addEventListener('input', () => {
     const bgOpacity = Number(els.bgOpacityRange.value);
     els.bgOpacityVal.textContent = `${Math.round(bgOpacity * 100)}%`;
-    void persistSettings({ bgOpacity });
+    void persistSettings({bgOpacity});
   });
 
   els.vadThresholdRange.addEventListener('input', () => {
     const vadThreshold = Number(els.vadThresholdRange.value);
     els.vadThresholdVal.textContent = vadThreshold.toFixed(3);
-    void persistSettings({ vadThreshold });
+    void persistSettings({vadThreshold});
   });
 
   els.resetMonthlyBtn.addEventListener('click', () => {
@@ -469,9 +533,12 @@ function bindEvents(): void {
       void loadMonthlyUsage().then(renderMonthlyUsage);
     }
     if (changes[STORAGE_KEYS.SETTINGS]) {
-      void loadSettings().then((updated) => {
+      void loadSettings().then(updated => {
         // Avoid stomping actively focused text inputs
-        if (document.activeElement !== els.apiKeyInput && document.activeElement !== els.modelCustomInput) {
+        if (
+          document.activeElement !== els.apiKeyInput &&
+          document.activeElement !== els.modelCustomInput
+        ) {
           renderSettings(updated);
         }
       });
@@ -482,7 +549,10 @@ function bindEvents(): void {
 async function init(): Promise<void> {
   bindEvents();
 
-  const [settings, monthlyFallback] = await Promise.all([loadSettings(), loadMonthlyUsage()]);
+  const [settings, monthlyFallback] = await Promise.all([
+    loadSettings(),
+    loadMonthlyUsage(),
+  ]);
   renderSettings(settings);
   renderMonthlyUsage(monthlyFallback);
 

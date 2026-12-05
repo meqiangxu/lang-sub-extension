@@ -1,16 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { computeRms, VadChunker } from '../src/core/vad-chunker';
+import {describe, expect, it} from 'vitest';
+import {computeRms, VadChunker} from '../src/core/vad-chunker';
 
 const SAMPLE_RATE = 16000;
 
-function makeConstantSignal(durationMs: number, amplitude: number): Float32Array {
+function makeConstantSignal(
+  durationMs: number,
+  amplitude: number,
+): Float32Array {
   const length = Math.round((SAMPLE_RATE * durationMs) / 1000);
   const out = new Float32Array(length);
   out.fill(amplitude);
   return out;
 }
 
-function makeSineSignal(durationMs: number, amplitude: number, freqHz = 440): Float32Array {
+function makeSineSignal(
+  durationMs: number,
+  amplitude: number,
+  freqHz = 440,
+): Float32Array {
   const length = Math.round((SAMPLE_RATE * durationMs) / 1000);
   const out = new Float32Array(length);
   for (let i = 0; i < length; i++) {
@@ -23,7 +30,10 @@ function pushInFrames(chunker: VadChunker, signal: Float32Array, frameMs = 20) {
   const frameLen = Math.round((SAMPLE_RATE * frameMs) / 1000);
   const chunks = [];
   for (let offset = 0; offset < signal.length; offset += frameLen) {
-    const slice = signal.subarray(offset, Math.min(offset + frameLen, signal.length));
+    const slice = signal.subarray(
+      offset,
+      Math.min(offset + frameLen, signal.length),
+    );
     chunks.push(...chunker.push(slice));
   }
   return chunks;
@@ -34,11 +44,14 @@ describe('vad-chunker', () => {
     expect(computeRms(new Float32Array(0))).toBe(0);
     expect(computeRms(makeConstantSignal(20, 0))).toBe(0);
     expect(computeRms(makeConstantSignal(20, 0.25))).toBeCloseTo(0.25, 5);
-    expect(computeRms(makeSineSignal(100, 0.2, 400))).toBeCloseTo(0.2 / Math.SQRT2, 2);
+    expect(computeRms(makeSineSignal(100, 0.2, 400))).toBeCloseTo(
+      0.2 / Math.SQRT2,
+      2,
+    );
   });
 
   it('ignores pure silence completely', () => {
-    const chunker = new VadChunker({ rmsThreshold: 0.012 });
+    const chunker = new VadChunker({rmsThreshold: 0.012});
     const chunks = pushInFrames(chunker, makeConstantSignal(3000, 0.002));
     expect(chunks).toHaveLength(0);
     expect(chunker.isSpeaking).toBe(false);
@@ -46,7 +59,7 @@ describe('vad-chunker', () => {
   });
 
   it('ignores transient clicks shorter than 600ms', () => {
-    const chunker = new VadChunker({ rmsThreshold: 0.012 });
+    const chunker = new VadChunker({rmsThreshold: 0.012});
 
     // 500ms silence -> 200ms loud click -> 800ms silence
     expect(pushInFrames(chunker, makeConstantSignal(500, 0.0))).toHaveLength(0);
@@ -54,7 +67,9 @@ describe('vad-chunker', () => {
     expect(pushInFrames(chunker, makeConstantSignal(800, 0.0))).toHaveLength(0);
 
     // 500ms transient noise (still < 600ms) -> 700ms silence
-    expect(pushInFrames(chunker, makeConstantSignal(500, 0.15))).toHaveLength(0);
+    expect(pushInFrames(chunker, makeConstantSignal(500, 0.15))).toHaveLength(
+      0,
+    );
     expect(pushInFrames(chunker, makeConstantSignal(700, 0.0))).toHaveLength(0);
     expect(chunker.isSpeaking).toBe(false);
   });
@@ -142,7 +157,9 @@ describe('vad-chunker', () => {
 
     // Second chunk should start with ~200ms overlap (0.20 / 0.02) and contain the full 3100ms of 0.25 speech
     const expectedSecondSpeechMs = 9000 - firstChunk.durationMs + 200; // overlap + remaining speech
-    expect(secondChunk.durationMs).toBeGreaterThanOrEqual(expectedSecondSpeechMs + 500);
+    expect(secondChunk.durationMs).toBeGreaterThanOrEqual(
+      expectedSecondSpeechMs + 500,
+    );
     // Verify the post-cut 0.25 samples were NOT dropped
     let countPostCutSamples = 0;
     for (let i = 0; i < secondChunk.samples.length; i++) {
@@ -155,7 +172,7 @@ describe('vad-chunker', () => {
   });
 
   it('supports live threshold adjustment and explicit flush()', () => {
-    const chunker = new VadChunker({ rmsThreshold: 0.05 });
+    const chunker = new VadChunker({rmsThreshold: 0.05});
 
     // Signal at 0.03 is ignored under threshold 0.05
     pushInFrames(chunker, makeConstantSignal(800, 0.03));

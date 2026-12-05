@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {
   arrayBufferToBase64,
   encodeWav,
@@ -43,7 +43,17 @@ describe('wav-encoder', () => {
   });
 
   it('clamps out-of-range and non-finite Float32 samples accurately to Int16', () => {
-    const samples = new Float32Array([-2.5, -1.0, -0.5, 0, 0.5, 1.0, 3.0, Number.NaN, Infinity]);
+    const samples = new Float32Array([
+      -2.5,
+      -1.0,
+      -0.5,
+      0,
+      0.5,
+      1.0,
+      3.0,
+      Number.NaN,
+      Infinity,
+    ]);
     const int16 = float32ToInt16(samples);
 
     expect(int16[0]).toBe(-32768);

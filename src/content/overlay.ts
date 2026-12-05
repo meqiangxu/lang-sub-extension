@@ -1,5 +1,13 @@
-import { DEFAULT_SETTINGS, OVERLAY_CONFIG, TARGET_LANG_CONFIG } from '../shared/constants';
-import type { DisplayMode, ExtensionSettings, OverlayPosition } from '../shared/types';
+import {
+  DEFAULT_SETTINGS,
+  OVERLAY_CONFIG,
+  TARGET_LANG_CONFIG,
+} from '../shared/constants';
+import type {
+  DisplayMode,
+  ExtensionSettings,
+  OverlayPosition,
+} from '../shared/types';
 
 export interface OverlayCallbacks {
   onSettingsChange: (partial: Partial<ExtensionSettings>) => void;
@@ -228,7 +236,7 @@ export class SubtitleOverlay {
 
   private settings: ExtensionSettings = {
     ...DEFAULT_SETTINGS,
-    overlayPos: { ...DEFAULT_SETTINGS.overlayPos },
+    overlayPos: {...DEFAULT_SETTINGS.overlayPos},
   };
   private callbacks: OverlayCallbacks;
 
@@ -265,7 +273,7 @@ export class SubtitleOverlay {
     this.host.style.pointerEvents = 'none';
     this.host.style.inset = '0';
 
-    this.shadow = this.host.attachShadow({ mode: 'open' });
+    this.shadow = this.host.attachShadow({mode: 'open'});
 
     const style = document.createElement('style');
     style.textContent = OVERLAY_STYLES;
@@ -285,7 +293,7 @@ export class SubtitleOverlay {
     fontDownBtn.className = 'jp-sub-btn';
     fontDownBtn.textContent = 'A-';
     fontDownBtn.title = 'Decrease font size';
-    fontDownBtn.addEventListener('click', (e) => {
+    fontDownBtn.addEventListener('click', e => {
       e.stopPropagation();
       this.adjustFontSize(-OVERLAY_CONFIG.FONT_STEP);
     });
@@ -295,7 +303,7 @@ export class SubtitleOverlay {
     fontUpBtn.className = 'jp-sub-btn';
     fontUpBtn.textContent = 'A+';
     fontUpBtn.title = 'Increase font size';
-    fontUpBtn.addEventListener('click', (e) => {
+    fontUpBtn.addEventListener('click', e => {
       e.stopPropagation();
       this.adjustFontSize(OVERLAY_CONFIG.FONT_STEP);
     });
@@ -304,7 +312,7 @@ export class SubtitleOverlay {
     this.modeBtn.type = 'button';
     this.modeBtn.className = 'jp-sub-btn';
     this.modeBtn.title = 'Toggle bilingual / translation-only mode';
-    this.modeBtn.addEventListener('click', (e) => {
+    this.modeBtn.addEventListener('click', e => {
       e.stopPropagation();
       this.toggleDisplayMode();
     });
@@ -314,7 +322,7 @@ export class SubtitleOverlay {
     hideBtn.className = 'jp-sub-btn jp-sub-btn-close';
     hideBtn.textContent = '×';
     hideBtn.title = 'Hide subtitles (Alt+S to restore)';
-    hideBtn.addEventListener('click', (e) => {
+    hideBtn.addEventListener('click', e => {
       e.stopPropagation();
       this.setUserHidden(true, true);
     });
@@ -343,7 +351,10 @@ export class SubtitleOverlay {
     this.boundKeydown = (e: KeyboardEvent) => this.handleKeydown(e);
 
     document.addEventListener('fullscreenchange', this.boundUpdateHostParent);
-    document.addEventListener('webkitfullscreenchange', this.boundUpdateHostParent);
+    document.addEventListener(
+      'webkitfullscreenchange',
+      this.boundUpdateHostParent,
+    );
     window.addEventListener('keydown', this.boundKeydown, true);
 
     this.updateHostParent();
@@ -351,9 +362,13 @@ export class SubtitleOverlay {
   }
 
   updateHostParent(): void {
-    const webkitDoc = document as Document & { webkitFullscreenElement?: Element | null };
+    const webkitDoc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+    };
     const targetParent =
-      document.fullscreenElement || webkitDoc.webkitFullscreenElement || document.documentElement;
+      document.fullscreenElement ||
+      webkitDoc.webkitFullscreenElement ||
+      document.documentElement;
     if (targetParent && this.host.parentElement !== targetParent) {
       targetParent.appendChild(this.host);
     }
@@ -433,7 +448,7 @@ export class SubtitleOverlay {
     dismiss.type = 'button';
     dismiss.className = 'jp-sub-btn jp-sub-btn-close';
     dismiss.textContent = '×';
-    dismiss.addEventListener('click', (e) => {
+    dismiss.addEventListener('click', e => {
       e.stopPropagation();
       this.activeErrorMessage = null;
       this.box.classList.remove('visible');
@@ -461,7 +476,8 @@ export class SubtitleOverlay {
     this.updateHostParent();
 
     this.renderMetaRow();
-    this.translatedEl.textContent = payload.translatedText || payload.sourceText;
+    this.translatedEl.textContent =
+      payload.translatedText || payload.sourceText;
     this.sourceEl.textContent = payload.sourceText;
 
     this.showBox(false);
@@ -520,7 +536,10 @@ export class SubtitleOverlay {
     this.box.style.setProperty('--jp-sub-source-size', `${sourceSize}px`);
     this.box.style.setProperty('--jp-sub-bg-opacity', String(opacity));
 
-    this.box.classList.toggle('translation-only', this.settings.displayMode === 'translation-only');
+    this.box.classList.toggle(
+      'translation-only',
+      this.settings.displayMode === 'translation-only',
+    );
     this.applyPosition(this.settings.overlayPos);
     this.updateModeButtonLabel();
   }
@@ -533,9 +552,13 @@ export class SubtitleOverlay {
   }
 
   private updateModeButtonLabel(): void {
-    const tgtShort = TARGET_LANG_CONFIG[this.settings.targetLang]?.shortLabel ?? '中';
+    const tgtShort =
+      TARGET_LANG_CONFIG[this.settings.targetLang]?.shortLabel ?? '中';
     if (this.settings.displayMode === 'bilingual') {
-      this.modeBtn.textContent = this.settings.targetLang === 'zh-CN' ? `日+${tgtShort}` : `JA+${tgtShort}`;
+      this.modeBtn.textContent =
+        this.settings.targetLang === 'zh-CN'
+          ? `日+${tgtShort}`
+          : `JA+${tgtShort}`;
     } else {
       this.modeBtn.textContent = tgtShort;
     }
@@ -550,15 +573,17 @@ export class SubtitleOverlay {
     if (nextSize === this.settings.fontSize) return;
     this.settings.fontSize = nextSize;
     this.applyVisualSettings();
-    this.callbacks.onSettingsChange({ fontSize: nextSize });
+    this.callbacks.onSettingsChange({fontSize: nextSize});
   }
 
   private toggleDisplayMode(): void {
     const nextMode: DisplayMode =
-      this.settings.displayMode === 'bilingual' ? 'translation-only' : 'bilingual';
+      this.settings.displayMode === 'bilingual'
+        ? 'translation-only'
+        : 'bilingual';
     this.settings.displayMode = nextMode;
     this.applyVisualSettings();
-    this.callbacks.onSettingsChange({ displayMode: nextMode });
+    this.callbacks.onSettingsChange({displayMode: nextMode});
   }
 
   private setUserHidden(hidden: boolean, showToast: boolean): void {
@@ -566,7 +591,9 @@ export class SubtitleOverlay {
     this.box.classList.toggle('hidden-by-user', hidden);
     if (showToast) {
       this.showToast(
-        hidden ? 'Subtitles hidden (Alt+S to show)' : 'Subtitles visible (Alt+S to hide)',
+        hidden
+          ? 'Subtitles hidden (Alt+S to show)'
+          : 'Subtitles visible (Alt+S to hide)',
       );
     }
   }
@@ -585,7 +612,13 @@ export class SubtitleOverlay {
 
   private handleKeydown(e: KeyboardEvent): void {
     // Use e.code === 'KeyS' so Option+S works reliably on macOS as well as Alt+S on Windows/Linux
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyS') {
+    if (
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      e.code === 'KeyS'
+    ) {
       if (!this.isSessionActive && !this.hasSubtitle) return;
       e.preventDefault();
       this.setUserHidden(!this.userHidden, true);
@@ -640,7 +673,7 @@ export class SubtitleOverlay {
       }
       if (this.dragMoved) {
         this.callbacks.onSettingsChange({
-          overlayPos: { ...this.settings.overlayPos },
+          overlayPos: {...this.settings.overlayPos},
         });
       }
       if (this.hasSubtitle && !this.activeErrorMessage) {

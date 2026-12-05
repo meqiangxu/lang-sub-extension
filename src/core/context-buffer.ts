@@ -1,5 +1,9 @@
-import { API_CONFIG, SOURCE_LANG_CONFIG, TARGET_LANG_CONFIG } from '../shared/constants';
-import type { SourceLang, TargetLang } from '../shared/types';
+import {
+  API_CONFIG,
+  SOURCE_LANG_CONFIG,
+  TARGET_LANG_CONFIG,
+} from '../shared/constants';
+import type {SourceLang, TargetLang} from '../shared/types';
 
 export interface ContextEntry {
   sourceText: string;
@@ -36,24 +40,28 @@ export class ContextBuffer {
     const translatedText = input.translatedText.trim();
     if (!sourceText && !translatedText) return;
 
-    this.items.push({ sourceText, translatedText });
+    this.items.push({sourceText, translatedText});
     if (this.items.length > this.maxItems) {
       this.items.splice(0, this.items.length - this.maxItems);
     }
   }
 
   getItems(): ReadonlyArray<ContextEntry> {
-    return this.items.map((item) => ({ ...item }));
+    return this.items.map(item => ({...item}));
   }
 
-  format(sourceLang: SourceLang = 'ja', targetLang: TargetLang = 'zh-CN'): string {
+  format(
+    sourceLang: SourceLang = 'ja',
+    targetLang: TargetLang = 'zh-CN',
+  ): string {
     if (this.items.length === 0) return '';
 
     const srcTag = SOURCE_LANG_CONFIG[sourceLang].tag;
     const tgtTag = TARGET_LANG_CONFIG[targetLang].tag;
 
     const lines = this.items.map(
-      (item) => `- [${srcTag}] ${item.sourceText} -> [${tgtTag}] ${item.translatedText}`,
+      item =>
+        `- [${srcTag}] ${item.sourceText} -> [${tgtTag}] ${item.translatedText}`,
     );
 
     return `Recent context (for continuity only, do not re-translate):\n${lines.join('\n')}`;

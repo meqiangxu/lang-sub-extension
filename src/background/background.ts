@@ -1,5 +1,9 @@
-import { createEmptyUsage, createIdleSessionState } from '../shared/constants';
-import type { ActionResponse, RuntimeMessage, StatusResponse } from '../shared/messages';
+import {createEmptyUsage, createIdleSessionState} from '../shared/constants';
+import type {
+  ActionResponse,
+  RuntimeMessage,
+  StatusResponse,
+} from '../shared/messages';
 import {
   addMonthlyUsageDelta,
   loadMonthlyUsage,
@@ -9,7 +13,11 @@ import {
   saveSessionState,
   saveSettings,
 } from '../shared/storage';
-import type { ExtensionSettings, SessionState, SessionUsage } from '../shared/types';
+import type {
+  ExtensionSettings,
+  SessionState,
+  SessionUsage,
+} from '../shared/types';
 
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
 
@@ -48,7 +56,9 @@ async function closeOffscreenDocument(): Promise<void> {
     return;
   }
   try {
-    await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP' } satisfies RuntimeMessage);
+    await chrome.runtime.sendMessage({
+      type: 'OFFSCREEN_STOP',
+    } satisfies RuntimeMessage);
   } catch {
     // Offscreen document may already be closing
   }
@@ -59,7 +69,10 @@ async function closeOffscreenDocument(): Promise<void> {
   }
 }
 
-async function sendToTabSafe(tabId: number | undefined, message: RuntimeMessage): Promise<void> {
+async function sendToTabSafe(
+  tabId: number | undefined,
+  message: RuntimeMessage,
+): Promise<void> {
   if (tabId === undefined) return;
   try {
     await chrome.tabs.sendMessage(tabId, message);
@@ -68,13 +81,25 @@ async function sendToTabSafe(tabId: number | undefined, message: RuntimeMessage)
   }
 }
 
-function computeUsageDelta(prev: SessionUsage, next: SessionUsage): SessionUsage {
+function computeUsageDelta(
+  prev: SessionUsage,
+  next: SessionUsage,
+): SessionUsage {
   return {
-    audioSecondsSent: Math.max(0, next.audioSecondsSent - prev.audioSecondsSent),
+    audioSecondsSent: Math.max(
+      0,
+      next.audioSecondsSent - prev.audioSecondsSent,
+    ),
     requestCount: Math.max(0, next.requestCount - prev.requestCount),
     promptTokens: Math.max(0, next.promptTokens - prev.promptTokens),
-    candidatesTokens: Math.max(0, next.candidatesTokens - prev.candidatesTokens),
-    estimatedCostUsd: Math.max(0, next.estimatedCostUsd - prev.estimatedCostUsd),
+    candidatesTokens: Math.max(
+      0,
+      next.candidatesTokens - prev.candidatesTokens,
+    ),
+    estimatedCostUsd: Math.max(
+      0,
+      next.estimatedCostUsd - prev.estimatedCostUsd,
+    ),
   };
 }
 
@@ -93,11 +118,17 @@ async function stopCaptureInternal(notifyTab = true): Promise<void> {
   }
 }
 
-async function handleStartCapture(tabId: number, streamId: string): Promise<ActionResponse> {
+async function handleStartCapture(
+  tabId: number,
+  streamId: string,
+): Promise<ActionResponse> {
   return enqueueStateTask(async () => {
     const settings = await loadSettings();
     if (!settings.apiKey.trim()) {
-      return { ok: false, error: 'Please enter your Gemini API Key before starting.' };
+      return {
+        ok: false,
+        error: 'Please enter your Gemini API Key before starting.',
+      };
     }
 
     const existing = await loadSessionState();
@@ -108,7 +139,7 @@ async function handleStartCapture(tabId: number, streamId: string): Promise<Acti
     // Inject idempotent content script into the active tab
     try {
       await chrome.scripting.executeScript({
-        target: { tabId },
+        target: {tabId},
         files: ['content.js'],
       });
     } catch (err) {
@@ -116,7 +147,7 @@ async function handleStartCapture(tabId: number, streamId: string): Promise<Acti
         err instanceof Error
           ? err.message
           : 'Cannot inject subtitles into this page (restricted Chrome page).';
-      return { ok: false, error: msg };
+      return {ok: false, error: msg};
     }
 
     // Sync display preferences to overlay immediately
@@ -128,8 +159,11 @@ async function handleStartCapture(tabId: number, streamId: string): Promise<Acti
     try {
       await ensureOffscreenDocument();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to create Offscreen Document.';
-      return { ok: false, error: msg };
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to create Offscreen Document.';
+      return {ok: false, error: msg};
     }
 
     const initialUsage = createEmptyUsage();
@@ -151,8 +185,11 @@ async function handleStartCapture(tabId: number, streamId: string): Promise<Acti
     } catch (err) {
       await closeOffscreenDocument();
       await resetSessionState();
-      const msg = err instanceof Error ? err.message : 'Failed to communicate with audio worker.';
-      return { ok: false, error: msg };
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to communicate with audio worker.';
+      return {ok: false, error: msg};
     }
 
     if (!offscreenRes?.ok) {
@@ -171,14 +208,14 @@ async function handleStartCapture(tabId: number, streamId: string): Promise<Acti
       usage: initialUsage,
     });
 
-    return { ok: true };
+    return {ok: true};
   });
 }
 
 async function handleStopCapture(): Promise<ActionResponse> {
   return enqueueStateTask(async () => {
     await stopCaptureInternal(true);
-    return { ok: true };
+    return {ok: true};
   });
 }
 
@@ -206,7 +243,7 @@ async function handleGetStatus(): Promise<StatusResponse> {
     }
 
     const monthlyUsage = await loadMonthlyUsage();
-    return { session, monthlyUsage };
+    return {session, monthlyUsage};
   });
 }
 
@@ -236,12 +273,12 @@ async function handleSettingsUpdated(
       }
     }
 
-    return { ok: true };
+    return {ok: true};
   });
 }
 
 async function handleStatusUpdateFromOffscreen(
-  message: Extract<RuntimeMessage, { type: 'STATUS_UPDATE' }>,
+  message: Extract<RuntimeMessage, {type: 'STATUS_UPDATE'}>,
 ): Promise<void> {
   await enqueueStateTask(async () => {
     const prev = await loadSessionState();
@@ -249,7 +286,11 @@ async function handleStatusUpdateFromOffscreen(
 
     if (message.usage) {
       const delta = computeUsageDelta(prev.usage, message.usage);
-      if (delta.requestCount > 0 || delta.audioSecondsSent > 0 || delta.estimatedCostUsd > 0) {
+      if (
+        delta.requestCount > 0 ||
+        delta.audioSecondsSent > 0 ||
+        delta.estimatedCostUsd > 0
+      ) {
         await addMonthlyUsageDelta(delta);
       }
     }
@@ -272,7 +313,8 @@ async function handleStatusUpdateFromOffscreen(
       const errorSession: SessionState = {
         state: 'error',
         tabId: targetTabId,
-        errorMessage: message.errorMessage ?? 'Capture stopped due to an error.',
+        errorMessage:
+          message.errorMessage ?? 'Capture stopped due to an error.',
         usage: message.usage ?? prev.usage,
       };
       await saveSessionState(errorSession);
@@ -314,42 +356,48 @@ async function handleStatusUpdateFromOffscreen(
   });
 }
 
-chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendResponse) => {
-  switch (message.type) {
-    case 'START_CAPTURE':
-      void handleStartCapture(message.tabId, message.streamId).then(sendResponse);
-      return true;
+chrome.runtime.onMessage.addListener(
+  (message: RuntimeMessage, sender, sendResponse) => {
+    switch (message.type) {
+      case 'START_CAPTURE':
+        void handleStartCapture(message.tabId, message.streamId).then(
+          sendResponse,
+        );
+        return true;
 
-    case 'STOP_CAPTURE':
-      void handleStopCapture().then(sendResponse);
-      return true;
+      case 'STOP_CAPTURE':
+        void handleStopCapture().then(sendResponse);
+        return true;
 
-    case 'GET_STATUS':
-      void handleGetStatus().then(sendResponse);
-      return true;
+      case 'GET_STATUS':
+        void handleGetStatus().then(sendResponse);
+        return true;
 
-    case 'SETTINGS_UPDATED':
-      void handleSettingsUpdated(message.settings, sender.tab?.id).then(sendResponse);
-      return true;
+      case 'SETTINGS_UPDATED':
+        void handleSettingsUpdated(message.settings, sender.tab?.id).then(
+          sendResponse,
+        );
+        return true;
 
-    case 'SUBTITLE_UPDATE':
-      void sendToTabSafe(message.tabId, message);
-      return false;
+      case 'SUBTITLE_UPDATE':
+        void sendToTabSafe(message.tabId, message);
+        return false;
 
-    case 'STATUS_UPDATE':
-      // Only handle status reports sent from Offscreen Document (not self-broadcasts)
-      if (!sender.tab) {
-        void handleStatusUpdateFromOffscreen(message);
-      }
-      return false;
+      case 'STATUS_UPDATE':
+        // Only handle status reports sent from Offscreen Document (not self-broadcasts)
+        if (!sender.tab) {
+          void handleStatusUpdateFromOffscreen(message);
+        }
+        return false;
 
-    default:
-      return false;
-  }
-});
+      default:
+        return false;
+    }
+  },
+);
 
 // Clean up Offscreen Document and session state automatically when the captured tab is closed
-chrome.tabs.onRemoved.addListener((removedTabId) => {
+chrome.tabs.onRemoved.addListener(removedTabId => {
   void enqueueStateTask(async () => {
     const session = await loadSessionState();
     if (session.state === 'capturing' && session.tabId === removedTabId) {

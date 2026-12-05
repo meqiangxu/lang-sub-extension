@@ -1,7 +1,7 @@
-import type { RuntimeMessage } from '../shared/messages';
-import { loadSettings } from '../shared/storage';
-import type { ExtensionSettings } from '../shared/types';
-import { SubtitleOverlay } from './overlay';
+import type {RuntimeMessage} from '../shared/messages';
+import {loadSettings} from '../shared/storage';
+import type {ExtensionSettings} from '../shared/types';
+import {SubtitleOverlay} from './overlay';
 
 declare global {
   interface Window {
@@ -30,7 +30,7 @@ declare global {
 
   // Load persisted user preferences immediately upon injection
   void loadSettings()
-    .then((settings) => {
+    .then(settings => {
       overlay.applySettings(settings);
     })
     .catch(() => {
@@ -55,7 +55,9 @@ declare global {
         if (message.state === 'capturing') {
           overlay.setCapturingState(message.statusBadge);
         } else if (message.state === 'error') {
-          overlay.showError(message.errorMessage ?? 'Capture stopped unexpectedly.');
+          overlay.showError(
+            message.errorMessage ?? 'Capture stopped unexpectedly.',
+          );
         } else if (message.state === 'idle') {
           overlay.setIdleState();
         }

@@ -18,7 +18,8 @@ export function float32ToInt16(samples: Float32Array): Int16Array {
       continue;
     }
     const clamped = Math.max(-1, Math.min(1, raw));
-    out[i] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
+    out[i] =
+      clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
   }
   return out;
 }
@@ -26,7 +27,10 @@ export function float32ToInt16(samples: Float32Array): Int16Array {
 /**
  * Encodes mono Float32 PCM audio into a standard 44-byte header 16-bit RIFF/WAVE ArrayBuffer.
  */
-export function encodeWav(samples: Float32Array, sampleRate = 16000): ArrayBuffer {
+export function encodeWav(
+  samples: Float32Array,
+  sampleRate = 16000,
+): ArrayBuffer {
   const numChannels = 1;
   const bitsPerSample = 16;
   const bytesPerSample = bitsPerSample / 8;
@@ -75,7 +79,10 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
   const chunks: string[] = [];
   for (let i = 0; i < bytes.length; i += BASE64_CHUNK_SIZE) {
-    const slice = bytes.subarray(i, Math.min(i + BASE64_CHUNK_SIZE, bytes.length));
+    const slice = bytes.subarray(
+      i,
+      Math.min(i + BASE64_CHUNK_SIZE, bytes.length),
+    );
     chunks.push(String.fromCharCode(...slice));
   }
   return btoa(chunks.join(''));
@@ -84,6 +91,9 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
 /**
  * Convenience helper: encodes Float32 mono PCM directly to base64-encoded WAV string.
  */
-export function encodeWavBase64(samples: Float32Array, sampleRate = 16000): string {
+export function encodeWavBase64(
+  samples: Float32Array,
+  sampleRate = 16000,
+): string {
   return arrayBufferToBase64(encodeWav(samples, sampleRate));
 }
