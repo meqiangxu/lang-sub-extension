@@ -31,13 +31,17 @@ description: >-
    gh pr create --base main --head <branch> --title "<title>" --body "<body>"
    ```
 
-## 4. Watching CI & Merging
+## 4. Watching CI & Waiting for LGTM / Approval
 - GitHub Actions takes a few seconds to register check runs after `gh pr create`; calling `gh pr checks --watch` immediately may fail with `no checks reported`. Wait for `gh run list --branch <branch> --limit 1` to show a run (or sleep ~5s) before running:
   ```bash
   gh pr checks <pr-number> --watch --interval 5
   ```
 - Confirm `CI / Test & Build` passes (`npm run lint`, `typecheck`, `test`, `build`, and standalone IIFE verification).
-- For single-maintainer PRs after CI is green (`enforce_admins: false` on `main`), merge via:
+- **Stop and request review**: Never directly merge any PR to `main` (not even the repo owner's or an agent-created PR). Share the PR link and summary, and wait for either:
+  1. An explicit GitHub PR Approval (`reviewDecision == "APPROVED"`), **or**
+  2. An explicit **LGTM** / merge confirmation from the user.
+- Only after receiving explicit approval / LGTM, merge via:
   ```bash
-  gh pr merge <pr-number> --squash --delete-branch --admin
+  gh pr merge <pr-number> --squash --delete-branch
   ```
+  (Only pass `--admin` if the user explicitly gave LGTM on a single-maintainer PR where GitHub disallows self-approval.)

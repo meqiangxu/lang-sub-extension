@@ -17,6 +17,7 @@ description: Engineering guardrails, Google TypeScript Style (gts), MV3 bundle i
 
 ## Git, Tickets & Code Review
 - `main` is protected by `CI / Test & Build`, `.github/CODEOWNERS` (`@meqiangxu`), and PR review rules. Never commit or push directly to `main`; always work on a topic branch (`feat/...`, `fix/...`, `chore/...`) and link tickets with `Closes #<issue>`.
+- **Never directly merge any PR to `main`**—not even the repo owner's or an agent-created PR, and never pass `--admin` unilaterally. Every PR MUST remain open for code review until it receives an explicit GitHub PR Approval (`APPROVED`) or explicit **LGTM** from the user.
 - Do not bypass Husky `.husky/pre-commit` (`lint-staged` + `typecheck`) or `.husky/pre-push` (`lint` + `typecheck` + `test`) hooks.
 
 ## Security & Privacy
