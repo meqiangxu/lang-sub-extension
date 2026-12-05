@@ -1,0 +1,118 @@
+import type { ExtensionSettings, MonthlyUsage, SessionState, SessionUsage, SourceLang, TargetLang } from './types';
+
+export const DEFAULT_MODEL_ID = 'gemini-3-flash-preview';
+
+export const MODEL_PRESETS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Default)' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+];
+
+export const SOURCE_LANG_CONFIG: Record<SourceLang, { name: string; tag: string }> = {
+  ja: { name: 'Japanese', tag: 'JA' },
+};
+
+export const TARGET_LANG_CONFIG: Record<TargetLang, { name: string; tag: string; shortLabel: string }> = {
+  'zh-CN': { name: 'Simplified Chinese', tag: 'ZH', shortLabel: '中' },
+  en: { name: 'English', tag: 'EN', shortLabel: 'EN' },
+};
+
+export const DEFAULT_SETTINGS: ExtensionSettings = {
+  apiKey: '',
+  modelId: DEFAULT_MODEL_ID,
+  sourceLang: 'ja',
+  targetLang: 'zh-CN',
+  displayMode: 'bilingual',
+  fontSize: 22,
+  bgOpacity: 0.78,
+  vadThreshold: 0.012,
+  overlayPos: { xPercent: 50, yPercent: 88 },
+};
+
+export const AUDIO_CONFIG = {
+  TARGET_SAMPLE_RATE: 16000,
+  PRE_ROLL_MS: 300,
+  DEFAULT_VAD_THRESHOLD: 0.012,
+  SILENCE_HANGOVER_MS: 550,
+  MIN_CHUNK_MS: 600,
+  MAX_CHUNK_MS: 6500,
+  HARD_CUT_SEARCH_WINDOW_MS: 1000,
+  HARD_CUT_ENERGY_WINDOW_MS: 100,
+  HARD_CUT_OVERLAP_MS: 200,
+  WORKLET_FRAME_SAMPLES: 320, // 20ms at 16kHz
+} as const;
+
+export const API_CONFIG = {
+  GEMINI_API_BASE: 'https://generativelanguage.googleapis.com/v1beta',
+  MAX_CONTEXT_ITEMS: 4,
+  MAX_CONCURRENCY: 2,
+  REQUEST_TIMEOUT_MS: 12000,
+  STALE_CHUNK_MS: 10000,
+  BACKOFF_BASE_MS: 2000,
+  BACKOFF_MAX_MS: 8000,
+} as const;
+
+export const OVERLAY_CONFIG = {
+  ROOT_ID: 'jp-sub-ext-root',
+  AUTO_FADE_MS: 8000,
+  MIN_FONT_SIZE: 14,
+  MAX_FONT_SIZE: 40,
+  FONT_STEP: 2,
+} as const;
+
+export const PRICING_USD_PER_MILLION = {
+  AUDIO_INPUT: 3.0,
+  TEXT_INPUT: 0.75,
+  TEXT_OUTPUT: 4.5,
+} as const;
+
+export const AUDIO_TOKENS_PER_SECOND = 32;
+export const MONTHLY_BUDGET_REFERENCE_USD = 10.0;
+
+export const STORAGE_KEYS = {
+  SETTINGS: 'jp_sub_settings',
+  MONTHLY_USAGE: 'jp_sub_monthly_usage',
+  SESSION_STATE: 'jp_sub_session_state',
+} as const;
+
+export function createEmptyUsage(): SessionUsage {
+  return {
+    audioSecondsSent: 0,
+    requestCount: 0,
+    promptTokens: 0,
+    candidatesTokens: 0,
+    estimatedCostUsd: 0,
+  };
+}
+
+export function getCurrentMonthKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export function createEmptyMonthlyUsage(monthKey: string = getCurrentMonthKey()): MonthlyUsage {
+  return {
+    monthKey,
+    ...createEmptyUsage(),
+  };
+}
+
+export function createIdleSessionState(): SessionState {
+  return {
+    state: 'idle',
+    usage: createEmptyUsage(),
+  };
+}
+
+export function estimateCostUsd(params: {
+  audioInputTokens: number;
+  textInputTokens: number;
+  candidatesTokens: number;
+}): number {
+  const audioCost = (Math.max(0, params.audioInputTokens) / 1_000_000) * PRICING_USD_PER_MILLION.AUDIO_INPUT;
+  const textInCost = (Math.max(0, params.textInputTokens) / 1_000_000) * PRICING_USD_PER_MILLION.TEXT_INPUT;
+  const textOutCost = (Math.max(0, params.candidatesTokens) / 1_000_000) * PRICING_USD_PER_MILLION.TEXT_OUTPUT;
+  return audioCost + textInCost + textOutCost;
+}

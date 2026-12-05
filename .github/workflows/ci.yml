@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: CI / Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production extension
+        run: npm run build
+
+      - name: Verify extension bundle integrity
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const vm = require("node:vm");
+
+            const dist = path.resolve("dist");
+            const manifest = JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8"));
+            if (manifest.manifest_version !== 3) throw new Error("Expected Manifest V3");
+
+            const required = [
+              "manifest.json",
+              "background.js",
+              "popup.html",
+              "popup.css",
+              "popup.js",
+              "offscreen.html",
+              "offscreen.js",
+              "content.js",
+              "audio-processor.worklet.js",
+              "icons/icon16.png",
+              "icons/icon48.png",
+              "icons/icon128.png",
+            ];
+            for (const f of required) {
+              if (!fs.existsSync(path.join(dist, f))) throw new Error("Missing dist/" + f);
+            }
+
+            for (const standalone of ["content.js", "audio-processor.worklet.js"]) {
+              const code = fs.readFileSync(path.join(dist, standalone), "utf8");
+              if (/\bimport\s+[\{\*\w"'\''/]/.test(code) || /\bexport\s+[\{\*\w]/.test(code)) {
+                throw new Error(standalone + " must be a self-contained bundle with zero imports/exports");
+              }
+              new vm.Script(code, { filename: standalone });
+            }
+            console.log("Extension dist bundle verified successfully.");
+          '
+
+      - name: Upload built extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lang-sub-extension-dist
+          path: dist/
+          retention-days: 14

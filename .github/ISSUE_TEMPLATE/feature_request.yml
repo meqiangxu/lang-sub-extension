@@ -1,0 +1,42 @@
+name: Feature Request
+description: Propose a new feature, language pair, translator provider, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What user need or limitation does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, UX, or architecture change.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary Component
+      options:
+        - Multi-language Support
+        - TranslatorProvider (OpenAI / Deepgram / Local Whisper)
+        - Audio / VAD Pipeline
+        - Overlay UI / Controls
+        - Popup UI / Usage Meter
+        - Distribution / Chrome Web Store
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria (optional)
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2

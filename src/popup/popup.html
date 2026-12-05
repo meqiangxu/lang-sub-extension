@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JP Live Subtitles</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <div class="brand-dot" aria-hidden="true"></div>
+          <div>
+            <h1 class="brand-title">JP Live Subtitles</h1>
+            <p class="brand-sub">Gemini BYOK · Japanese → ZH / EN</p>
+          </div>
+        </div>
+        <span id="status-pill" class="status-pill status-idle">Idle</span>
+      </header>
+
+      <section class="action-section">
+        <button id="toggle-capture-btn" class="primary-btn" type="button">
+          Start Live Subtitles
+        </button>
+        <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
+        <div id="badge-banner" class="banner banner-warn hidden" role="status"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Gemini API &amp; Model</h2>
+          <span id="key-test-status" class="inline-status"></span>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Gemini API Key (stored locally)</span>
+          <div class="input-row">
+            <input
+              id="api-key-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="AIza..."
+            />
+            <button id="toggle-key-btn" class="icon-btn" type="button" title="Show/hide API Key">
+              Show
+            </button>
+            <button id="test-key-btn" class="secondary-btn" type="button">Test</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Model Preset</span>
+          <div class="input-row">
+            <select id="model-select"></select>
+            <button id="refresh-models-btn" class="secondary-btn" type="button">Refresh</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Custom Model ID</span>
+          <input
+            id="model-custom-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="gemini-3-flash-preview"
+          />
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Subtitle &amp; Audio Settings</h2>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span class="field-label">Target Language</span>
+            <select id="target-lang-select">
+              <option value="zh-CN">简体中文 (ZH)</option>
+              <option value="en">English (EN)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Display Mode</span>
+            <select id="display-mode-select">
+              <option value="bilingual">Bilingual (日+译)</option>
+              <option value="translation-only">Translation Only</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="slider-field">
+          <div class="slider-header">
+            <span class="field-label">Font Size</span>
+            <span id="font-size-val" class="slider-val">22px</span>
+          </div>
+          <input id="font-size-range" type="range" min="14" max="40" step="1" value="22" />
+        </div>
+
+        <div class="slider-field">
+          <div class="slider-header">
+            <span class="field-label">Background Opacity</span>
+            <span id="bg-opacity-val" class="slider-val">78%</span>
+          </div>
+          <input id="bg-opacity-range" type="range" min="0.2" max="1" step="0.02" value="0.78" />
+        </div>
+
+        <div class="slider-field">
+          <div class="slider-header">
+            <span class="field-label">VAD Sensitivity (RMS Threshold)</span>
+            <span id="vad-threshold-val" class="slider-val">0.012</span>
+          </div>
+          <input
+            id="vad-threshold-range"
+            type="range"
+            min="0.003"
+            max="0.05"
+            step="0.001"
+            value="0.012"
+          />
+          <div class="slider-hints">
+            <span>More sensitive (quiet audio)</span>
+            <span>Stricter (noisy video)</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card usage-card">
+        <div class="section-head">
+          <h2>Usage &amp; Cost Estimate</h2>
+          <button id="reset-monthly-btn" class="link-btn" type="button">Reset Month</button>
+        </div>
+
+        <div class="usage-grid">
+          <div class="metric">
+            <span class="metric-label">Session Audio</span>
+            <strong id="session-audio-val" class="metric-value">0:00</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Session Cost</span>
+            <strong id="session-cost-val" class="metric-value">$0.0000</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Session Requests</span>
+            <strong id="session-req-val" class="metric-value">0</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Session Tokens</span>
+            <strong id="session-tokens-val" class="metric-value">0</strong>
+          </div>
+        </div>
+
+        <div class="monthly-bar-wrap">
+          <div class="monthly-meta">
+            <span id="monthly-label">Month (----): 0:00</span>
+            <strong id="monthly-cost-val">$0.0000 / $10.00</strong>
+          </div>
+          <div class="progress-track">
+            <div id="monthly-progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        Shortcut: <kbd>Alt+S</kbd> toggle subtitles · Drag overlay to reposition
+      </footer>
+    </div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

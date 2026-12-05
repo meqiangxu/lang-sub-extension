@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Technical Specification & Architecture
+    url: https://github.com/meqiangxu/lang-sub-extension/blob/main/tech_spec.md
+    about: Read the MV3 architecture, audio pipeline, and Gemini API design before proposing large changes.
+  - name: Security Vulnerability Report
+    url: https://github.com/meqiangxu/lang-sub-extension/security/advisories/new
+    about: Privately report security issues (API key handling, permissions, XSS).
