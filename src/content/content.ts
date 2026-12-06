@@ -44,6 +44,7 @@ declare global {
           seq: message.seq,
           sourceText: message.sourceText,
           translatedText: message.translatedText,
+          detectedLang: message.detectedLang,
         });
         break;
 

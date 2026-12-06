@@ -21,7 +21,7 @@ const OVERLAY_STYLES = `
   inset: 0 !important;
   z-index: 2147483647 !important;
   pointer-events: none !important;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif !important;
 }
 
 .lang-sub-box {
@@ -266,6 +266,7 @@ export class SubtitleOverlay {
   private userHidden = false;
   private hasSubtitle = false;
   private lastSeq = 0;
+  private lastDetectedLang: string | null = null;
   private activeErrorMessage: string | null = null;
   private activeStatusBadge: string | null = null;
 
@@ -397,6 +398,9 @@ export class SubtitleOverlay {
   }
 
   applySettings(partial: Partial<ExtensionSettings>): void {
+    const sourceChanged =
+      partial.sourceLang !== undefined &&
+      partial.sourceLang !== this.settings.sourceLang;
     this.settings = {
       ...this.settings,
       ...partial,
@@ -405,6 +409,9 @@ export class SubtitleOverlay {
         ...(partial.overlayPos ?? {}),
       },
     };
+    if (sourceChanged) {
+      this.lastDetectedLang = null;
+    }
     this.applyVisualSettings();
   }
 
@@ -445,6 +452,7 @@ export class SubtitleOverlay {
     this.isSessionActive = false;
     this.hasSubtitle = false;
     this.lastSeq = 0;
+    this.lastDetectedLang = null;
     this.activeErrorMessage = null;
     this.activeStatusBadge = null;
     this.clearAutoFade();
@@ -452,6 +460,7 @@ export class SubtitleOverlay {
     this.sourceEl.textContent = '';
     this.metaRow.innerHTML = '';
     this.box.classList.remove('visible', 'faded');
+    this.updateModeButtonLabel();
   }
 
   showError(message: string): void {
@@ -492,6 +501,7 @@ export class SubtitleOverlay {
     seq: number;
     sourceText: string;
     translatedText: string;
+    detectedLang?: string;
   }): void {
     if (payload.seq < this.lastSeq) {
       return;
@@ -500,6 +510,10 @@ export class SubtitleOverlay {
     this.isSessionActive = true;
     this.hasSubtitle = true;
     this.activeErrorMessage = null;
+    if (payload.detectedLang) {
+      this.lastDetectedLang = payload.detectedLang.trim().toLowerCase();
+      this.updateModeButtonLabel();
+    }
     this.updateHostParent();
 
     this.renderMetaRow();
@@ -582,14 +596,25 @@ export class SubtitleOverlay {
   }
 
   private updateModeButtonLabel(): void {
-    const srcCfg =
-      SOURCE_LANG_CONFIG[this.settings.sourceLang] ?? SOURCE_LANG_CONFIG.auto;
     const tgtCfg =
       TARGET_LANG_CONFIG[this.settings.targetLang] ??
       TARGET_LANG_CONFIG['zh-CN'];
     if (this.settings.displayMode === 'bilingual') {
+      const detected =
+        this.settings.sourceLang === 'auto' ? this.lastDetectedLang : null;
+      const effectiveCfg =
+        detected &&
+        Object.prototype.hasOwnProperty.call(SOURCE_LANG_CONFIG, detected)
+          ? SOURCE_LANG_CONFIG[detected as keyof typeof SOURCE_LANG_CONFIG]
+          : (SOURCE_LANG_CONFIG[this.settings.sourceLang] ??
+            SOURCE_LANG_CONFIG.auto);
       const srcLabel =
-        this.settings.targetLang === 'zh-CN' ? srcCfg.shortLabel : srcCfg.tag;
+        detected &&
+        !Object.prototype.hasOwnProperty.call(SOURCE_LANG_CONFIG, detected)
+          ? detected.toUpperCase()
+          : this.settings.targetLang === 'zh-CN'
+            ? effectiveCfg.shortLabel
+            : effectiveCfg.tag;
       this.modeBtn.textContent = `${srcLabel}+${tgtCfg.shortLabel}`;
     } else {
       this.modeBtn.textContent = tgtCfg.shortLabel;

@@ -24,6 +24,7 @@ export interface SubtitleItem {
   seq: number;
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
   isSpeech: boolean;
   timestamp: number;
   latencyMs?: number;

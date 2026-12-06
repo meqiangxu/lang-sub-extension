@@ -231,6 +231,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         contextBuffer.push({
           sourceText: result.sourceText,
           translatedText: result.translatedText,
+          detectedLang: result.detectedLang,
           isSpeech: true,
         });
 
@@ -240,6 +241,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
           seq: item.seq,
           sourceText: result.sourceText,
           translatedText: result.translatedText,
+          detectedLang: result.detectedLang,
           latencyMs: result.latencyMs,
         });
       }

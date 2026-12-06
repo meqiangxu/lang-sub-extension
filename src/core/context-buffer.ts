@@ -8,11 +8,13 @@ import type {SourceLang, TargetLang} from '../shared/types';
 export interface ContextEntry {
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
 }
 
 export interface ContextPushInput {
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
   isSpeech?: boolean;
 }
 
@@ -40,7 +42,12 @@ export class ContextBuffer {
     const translatedText = input.translatedText.trim();
     if (!sourceText && !translatedText) return;
 
-    this.items.push({sourceText, translatedText});
+    const detectedLang = input.detectedLang?.trim().toLowerCase() || undefined;
+    this.items.push({
+      sourceText,
+      translatedText,
+      ...(detectedLang ? {detectedLang} : {}),
+    });
     if (this.items.length > this.maxItems) {
       this.items.splice(0, this.items.length - this.maxItems);
     }
@@ -56,15 +63,18 @@ export class ContextBuffer {
   ): string {
     if (this.items.length === 0) return '';
 
-    const srcTag =
+    const defaultSrcTag =
       SOURCE_LANG_CONFIG[sourceLang]?.tag ?? SOURCE_LANG_CONFIG.auto.tag;
     const tgtTag =
       TARGET_LANG_CONFIG[targetLang]?.tag ?? TARGET_LANG_CONFIG['zh-CN'].tag;
 
-    const lines = this.items.map(
-      item =>
-        `- [${srcTag}] ${item.sourceText} -> [${tgtTag}] ${item.translatedText}`,
-    );
+    const lines = this.items.map(item => {
+      const srcTag =
+        sourceLang === 'auto' && item.detectedLang
+          ? item.detectedLang.toUpperCase()
+          : defaultSrcTag;
+      return `- [${srcTag}] ${item.sourceText} -> [${tgtTag}] ${item.translatedText}`;
+    });
 
     return `Recent context (for continuity only, do not re-translate):\n${lines.join('\n')}`;
   }

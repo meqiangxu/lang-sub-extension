@@ -31,6 +31,7 @@ export interface TranslationResult {
   isSpeech: boolean;
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
   usage: TokenUsage;
   latencyMs: number;
 }
@@ -125,7 +126,8 @@ function buildSystemInstruction(
       '1. Use the provided recent subtitle context ONLY to resolve pronouns, names, and split sentences; do NOT repeat previous sentences.',
       '2. If the audio contains only background music, silence, sound effects, or unintelligible noise with no human speech, return is_speech: false and empty strings.',
       `3. If the spoken audio is already in ${targetName}, transcribe it cleanly into both source_text and translated_text.`,
-      '4. Keep subtitles concise and readable for video viewing (no explanations, no markdown, no notes).',
+      '4. Set detected_lang to the short ISO 639-1 code of the detected spoken language (e.g., "ja", "ko", "es", "fr", "de", "en"), or "" when is_speech is false.',
+      '5. Keep subtitles concise and readable for video viewing (no explanations, no markdown, no notes).',
     ].join('\n');
   }
 
@@ -224,10 +226,20 @@ function extractUsage(
   };
 }
 
+function normalizeDetectedLang(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.trim().toLowerCase();
+  if (!cleaned || !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/.test(cleaned)) {
+    return undefined;
+  }
+  return cleaned;
+}
+
 function parseStructuredSubtitleJson(rawText: string): {
   isSpeech: boolean;
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
 } {
   let cleaned = rawText.trim();
   // Strip accidental markdown fences if returned despite responseMimeType
@@ -273,10 +285,15 @@ function parseStructuredSubtitleJson(rawText: string): {
     );
   }
 
+  const detectedLang = record.is_speech
+    ? normalizeDetectedLang(record.detected_lang)
+    : undefined;
+
   return {
     isSpeech: record.is_speech,
     sourceText: record.source_text.trim(),
     translatedText: record.translated_text.trim(),
+    ...(detectedLang ? {detectedLang} : {}),
   };
 }
 
@@ -476,17 +493,25 @@ export class GeminiProvider implements TranslatorProvider {
   ): Promise<TranslationResult> {
     const url = `${this.baseUrl}/models/${encodeURIComponent(modelId)}:generateContent`;
 
+    const isAutoDetect = normalizeSourceLang(request.sourceLang) === 'auto';
+    const schemaProperties: Record<string, {type: string}> = {
+      is_speech: {type: 'BOOLEAN'},
+      source_text: {type: 'STRING'},
+      translated_text: {type: 'STRING'},
+    };
+    const schemaRequired = ['is_speech', 'source_text', 'translated_text'];
+    if (isAutoDetect) {
+      schemaProperties.detected_lang = {type: 'STRING'};
+      schemaRequired.push('detected_lang');
+    }
+
     const generationConfig: Record<string, unknown> = {
       temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
-        properties: {
-          is_speech: {type: 'BOOLEAN'},
-          source_text: {type: 'STRING'},
-          translated_text: {type: 'STRING'},
-        },
-        required: ['is_speech', 'source_text', 'translated_text'],
+        properties: schemaProperties,
+        required: schemaRequired,
       },
     };
 

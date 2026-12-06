@@ -31,8 +31,8 @@ export const SOURCE_LANG_CONFIG: Record<
 > = {
   auto: {
     name: 'Auto-detect',
-    tag: 'AUTO',
-    shortLabel: '自动',
+    tag: 'SRC',
+    shortLabel: '原',
     optionLabel: 'Auto-detect',
   },
   ja: {

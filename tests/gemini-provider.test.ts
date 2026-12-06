@@ -481,10 +481,13 @@ describe('gemini-provider', () => {
       expect(userText).toContain(
         `attached ${c.expectedSource} audio clip into ${c.expectedTarget}`,
       );
+      expect(
+        sentBody.generationConfig.responseSchema.properties.detected_lang,
+      ).toBeUndefined();
     }
   });
 
-  it('builds auto-detect prompts when sourceLang is auto', async () => {
+  it('builds auto-detect prompts with detected_lang schema when sourceLang is auto', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse({
         candidates: [
@@ -496,6 +499,7 @@ describe('gemini-provider', () => {
                     is_speech: true,
                     source_text: 'Bonjour tout le monde',
                     translated_text: '大家好',
+                    detected_lang: 'FR',
                   }),
                 },
               ],
@@ -524,13 +528,21 @@ describe('gemini-provider', () => {
     const userText: string = sentBody.contents[0].parts[0].text;
 
     expect(sysText).toContain('Automatically detect the spoken language');
+    expect(sysText).toContain('detected_lang');
     expect(sysText).toContain('Simplified Chinese');
     expect(sysText).not.toContain('Japanese');
+    expect(
+      sentBody.generationConfig.responseSchema.properties.detected_lang,
+    ).toEqual({type: 'STRING'});
+    expect(sentBody.generationConfig.responseSchema.required).toContain(
+      'detected_lang',
+    );
     expect(userText).toContain(
       'detect the spoken language, transcribe it, and translate the attached audio clip into Simplified Chinese',
     );
     expect(result.sourceText).toBe('Bonjour tout le monde');
     expect(result.translatedText).toBe('大家好');
+    expect(result.detectedLang).toBe('fr');
   });
 
   it('falls back to auto-detect prompts instead of throwing for an unsupported sourceLang', async () => {
