@@ -32,6 +32,7 @@ let provider: GeminiProvider | null = null;
 
 let nextSeq = 0;
 let lastRenderedSeq = 0;
+let langEpoch = 0;
 let pendingQueue: QueuedChunk[] = [];
 let inFlightCount = 0;
 const activeControllers = new Set<AbortController>();
@@ -171,6 +172,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
   const activeProvider = provider;
   const settingsSnapshot = currentSettings;
   const tabIdSnapshot = activeTabId;
+  const requestEpoch = langEpoch;
 
   if (
     !isCapturing ||
@@ -224,13 +226,18 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
     broadcastStatus('capturing', {statusBadge: hadBadge ? '' : undefined});
 
-    if (result.isSpeech && (result.translatedText || result.sourceText)) {
+    if (
+      requestEpoch === langEpoch &&
+      result.isSpeech &&
+      (result.translatedText || result.sourceText)
+    ) {
       // Out-of-order protection: discard older sequence responses so live subtitles never roll back
       if (item.seq > lastRenderedSeq) {
         lastRenderedSeq = item.seq;
         contextBuffer.push({
           sourceText: result.sourceText,
           translatedText: result.translatedText,
+          detectedLang: result.detectedLang,
           isSpeech: true,
         });
 
@@ -240,12 +247,13 @@ async function processChunk(item: QueuedChunk): Promise<void> {
           seq: item.seq,
           sourceText: result.sourceText,
           translatedText: result.translatedText,
+          detectedLang: result.detectedLang,
           latencyMs: result.latencyMs,
         });
       }
     }
   } catch (err) {
-    if (!isCapturing) return;
+    if (!isCapturing || requestEpoch !== langEpoch) return;
 
     if (err instanceof ProviderError) {
       if (err.code === 'AUTH_ERROR') {
@@ -274,10 +282,10 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
       // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
       console.warn(
-        `[JP Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
+        `[Lang Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
       );
     } else {
-      console.warn(`[JP Sub] Unexpected chunk #${item.seq} error:`, err);
+      console.warn(`[Lang Sub] Unexpected chunk #${item.seq} error:`, err);
     }
   } finally {
     activeControllers.delete(controller);
@@ -395,6 +403,8 @@ async function stopCapture(): Promise<ActionResponse> {
 
 function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (!currentSettings) return;
+  const prevSourceLang = currentSettings.sourceLang;
+  const prevTargetLang = currentSettings.targetLang;
   currentSettings = {
     ...currentSettings,
     ...partial,
@@ -416,8 +426,16 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
       modelId: partial.modelId,
     });
   }
-  if (partial.targetLang !== undefined) {
+  if (
+    currentSettings.sourceLang !== prevSourceLang ||
+    currentSettings.targetLang !== prevTargetLang
+  ) {
+    langEpoch += 1;
     contextBuffer.clear();
+    for (const controller of activeControllers) {
+      controller.abort();
+    }
+    activeControllers.clear();
   }
 }
 

@@ -4,6 +4,9 @@ import {
   createIdleSessionState,
   DEFAULT_SETTINGS,
   getCurrentMonthKey,
+  LEGACY_STORAGE_KEYS,
+  normalizeSourceLang,
+  normalizeTargetLang,
   STORAGE_KEYS,
 } from './constants';
 import type {
@@ -17,22 +20,43 @@ export function mergeSettings(
   base: ExtensionSettings,
   partial?: Partial<ExtensionSettings>,
 ): ExtensionSettings {
-  if (!partial) return {...base, overlayPos: {...base.overlayPos}};
-  return {
-    ...base,
-    ...partial,
-    overlayPos: {
-      ...base.overlayPos,
-      ...(partial.overlayPos ?? {}),
-    },
-  };
+  const merged: ExtensionSettings = partial
+    ? {
+        ...base,
+        ...partial,
+        overlayPos: {
+          ...base.overlayPos,
+          ...(partial.overlayPos ?? {}),
+        },
+      }
+    : {...base, overlayPos: {...base.overlayPos}};
+  // Guard against unsupported/corrupted language codes in storage
+  merged.sourceLang = normalizeSourceLang(merged.sourceLang);
+  merged.targetLang = normalizeTargetLang(merged.targetLang);
+  return merged;
 }
 
 export async function loadSettings(): Promise<ExtensionSettings> {
-  const result = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
+  const result = await chrome.storage.local.get([
+    STORAGE_KEYS.SETTINGS,
+    LEGACY_STORAGE_KEYS.SETTINGS,
+  ]);
   const stored = result[STORAGE_KEYS.SETTINGS] as
     Partial<ExtensionSettings> | undefined;
-  return mergeSettings(DEFAULT_SETTINGS, stored);
+  if (stored !== undefined) {
+    return mergeSettings(DEFAULT_SETTINGS, stored);
+  }
+
+  const legacy = result[LEGACY_STORAGE_KEYS.SETTINGS] as
+    Partial<ExtensionSettings> | undefined;
+  if (legacy !== undefined) {
+    const migrated = mergeSettings(DEFAULT_SETTINGS, legacy);
+    await chrome.storage.local.set({[STORAGE_KEYS.SETTINGS]: migrated});
+    await chrome.storage.local.remove(LEGACY_STORAGE_KEYS.SETTINGS);
+    return migrated;
+  }
+
+  return mergeSettings(DEFAULT_SETTINGS);
 }
 
 export async function saveSettings(
@@ -46,12 +70,26 @@ export async function saveSettings(
 
 export async function loadMonthlyUsage(): Promise<MonthlyUsage> {
   const currentMonth = getCurrentMonthKey();
-  const result = await chrome.storage.local.get(STORAGE_KEYS.MONTHLY_USAGE);
-  const stored = result[STORAGE_KEYS.MONTHLY_USAGE] as MonthlyUsage | undefined;
+  const result = await chrome.storage.local.get([
+    STORAGE_KEYS.MONTHLY_USAGE,
+    LEGACY_STORAGE_KEYS.MONTHLY_USAGE,
+  ]);
+  let stored = result[STORAGE_KEYS.MONTHLY_USAGE] as MonthlyUsage | undefined;
+  let fromLegacy = false;
+  if (stored === undefined) {
+    stored = result[LEGACY_STORAGE_KEYS.MONTHLY_USAGE] as
+      MonthlyUsage | undefined;
+    fromLegacy = stored !== undefined;
+  }
+
   if (!stored || stored.monthKey !== currentMonth) {
+    if (fromLegacy) {
+      await chrome.storage.local.remove(LEGACY_STORAGE_KEYS.MONTHLY_USAGE);
+    }
     return createEmptyMonthlyUsage(currentMonth);
   }
-  return {
+
+  const normalized: MonthlyUsage = {
     monthKey: stored.monthKey,
     audioSecondsSent: stored.audioSecondsSent ?? 0,
     requestCount: stored.requestCount ?? 0,
@@ -59,6 +97,13 @@ export async function loadMonthlyUsage(): Promise<MonthlyUsage> {
     candidatesTokens: stored.candidatesTokens ?? 0,
     estimatedCostUsd: stored.estimatedCostUsd ?? 0,
   };
+
+  if (fromLegacy) {
+    await chrome.storage.local.set({[STORAGE_KEYS.MONTHLY_USAGE]: normalized});
+    await chrome.storage.local.remove(LEGACY_STORAGE_KEYS.MONTHLY_USAGE);
+  }
+
+  return normalized;
 }
 
 export async function addMonthlyUsageDelta(

@@ -38,6 +38,7 @@ export type RuntimeMessage =
       seq: number;
       sourceText: string;
       translatedText: string;
+      detectedLang?: string;
       latencyMs: number;
     }
   | {

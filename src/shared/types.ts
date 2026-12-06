@@ -1,4 +1,4 @@
-export type SourceLang = 'ja';
+export type SourceLang = 'auto' | 'ja' | 'ko' | 'es' | 'fr' | 'de';
 export type TargetLang = 'zh-CN' | 'en';
 export type DisplayMode = 'bilingual' | 'translation-only';
 export type CaptureState = 'idle' | 'capturing' | 'error';
@@ -24,6 +24,7 @@ export interface SubtitleItem {
   seq: number;
   sourceText: string;
   translatedText: string;
+  detectedLang?: string;
   isSpeech: boolean;
   timestamp: number;
   latencyMs?: number;

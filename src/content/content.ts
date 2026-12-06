@@ -5,15 +5,15 @@ import {SubtitleOverlay} from './overlay';
 
 declare global {
   interface Window {
-    __JP_SUB_EXT_LOADED__?: boolean;
+    __LANG_SUB_EXT_LOADED__?: boolean;
   }
 }
 
 (function initContentScript(): void {
-  if (window.__JP_SUB_EXT_LOADED__) {
+  if (window.__LANG_SUB_EXT_LOADED__) {
     return;
   }
-  window.__JP_SUB_EXT_LOADED__ = true;
+  window.__LANG_SUB_EXT_LOADED__ = true;
 
   const overlay = new SubtitleOverlay({
     onSettingsChange: (partial: Partial<ExtensionSettings>) => {
@@ -44,6 +44,7 @@ declare global {
           seq: message.seq,
           sourceText: message.sourceText,
           translatedText: message.translatedText,
+          detectedLang: message.detectedLang,
         });
         break;
 

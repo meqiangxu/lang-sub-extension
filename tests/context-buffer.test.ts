@@ -72,4 +72,70 @@ describe('context-buffer', () => {
     expect(buffer.size).toBe(0);
     expect(buffer.format()).toBe('');
   });
+
+  it('formats context tags for additional source languages (ko, es, fr, de)', () => {
+    const cases = [
+      {
+        sourceLang: 'ko' as const,
+        targetLang: 'zh-CN' as const,
+        sourceText: '안녕하세요',
+        translatedText: '你好',
+        expected: '- [KO] 안녕하세요 -> [ZH] 你好',
+      },
+      {
+        sourceLang: 'es' as const,
+        targetLang: 'en' as const,
+        sourceText: 'Hola a todos',
+        translatedText: 'Hello everyone',
+        expected: '- [ES] Hola a todos -> [EN] Hello everyone',
+      },
+      {
+        sourceLang: 'fr' as const,
+        targetLang: 'zh-CN' as const,
+        sourceText: 'Bonjour tout le monde',
+        translatedText: '大家好',
+        expected: '- [FR] Bonjour tout le monde -> [ZH] 大家好',
+      },
+      {
+        sourceLang: 'de' as const,
+        targetLang: 'en' as const,
+        sourceText: 'Guten Morgen',
+        translatedText: 'Good morning',
+        expected: '- [DE] Guten Morgen -> [EN] Good morning',
+      },
+    ];
+
+    for (const c of cases) {
+      const buffer = new ContextBuffer(4);
+      buffer.push({
+        sourceText: c.sourceText,
+        translatedText: c.translatedText,
+        isSpeech: true,
+      });
+      expect(buffer.format(c.sourceLang, c.targetLang)).toContain(c.expected);
+    }
+  });
+
+  it('uses per-entry detectedLang tags in auto mode and falls back to [SRC]', () => {
+    const buffer = new ContextBuffer(4);
+    buffer.push({
+      sourceText: 'Bonjour tout le monde',
+      translatedText: '大家好',
+      detectedLang: 'fr',
+      isSpeech: true,
+    });
+    buffer.push({
+      sourceText: 'おはようございます',
+      translatedText: '早上好',
+      isSpeech: true,
+    });
+
+    const formatted = buffer.format('auto', 'zh-CN');
+    expect(formatted).toContain('- [FR] Bonjour tout le monde -> [ZH] 大家好');
+    expect(formatted).toContain('- [SRC] おはようございます -> [ZH] 早上好');
+    // Default sourceLang is auto
+    expect(buffer.format()).toContain(
+      '- [FR] Bonjour tout le monde -> [ZH] 大家好',
+    );
+  });
 });

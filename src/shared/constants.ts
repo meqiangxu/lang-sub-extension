@@ -16,11 +16,55 @@ export const MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> = [
   {id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash'},
 ];
 
+export const SOURCE_LANG_ORDER: ReadonlyArray<SourceLang> = [
+  'auto',
+  'ja',
+  'ko',
+  'es',
+  'fr',
+  'de',
+];
+
 export const SOURCE_LANG_CONFIG: Record<
   SourceLang,
-  {name: string; tag: string}
+  {name: string; tag: string; shortLabel: string; optionLabel: string}
 > = {
-  ja: {name: 'Japanese', tag: 'JA'},
+  auto: {
+    name: 'Auto-detect',
+    tag: 'SRC',
+    shortLabel: '原',
+    optionLabel: 'Auto-detect',
+  },
+  ja: {
+    name: 'Japanese',
+    tag: 'JA',
+    shortLabel: '日',
+    optionLabel: '日本語 (JA)',
+  },
+  ko: {
+    name: 'Korean',
+    tag: 'KO',
+    shortLabel: '韩',
+    optionLabel: '한국어 (KO)',
+  },
+  es: {
+    name: 'Spanish',
+    tag: 'ES',
+    shortLabel: '西',
+    optionLabel: 'Español (ES)',
+  },
+  fr: {
+    name: 'French',
+    tag: 'FR',
+    shortLabel: '法',
+    optionLabel: 'Français (FR)',
+  },
+  de: {
+    name: 'German',
+    tag: 'DE',
+    shortLabel: '德',
+    optionLabel: 'Deutsch (DE)',
+  },
 };
 
 export const TARGET_LANG_CONFIG: Record<
@@ -34,7 +78,7 @@ export const TARGET_LANG_CONFIG: Record<
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   apiKey: '',
   modelId: DEFAULT_MODEL_ID,
-  sourceLang: 'ja',
+  sourceLang: 'auto',
   targetLang: 'zh-CN',
   displayMode: 'bilingual',
   fontSize: 22,
@@ -42,6 +86,26 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   vadThreshold: 0.012,
   overlayPos: {xPercent: 50, yPercent: 88},
 };
+
+function hasOwnKey(obj: object, key: unknown): boolean {
+  return (
+    typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key)
+  );
+}
+
+/** Returns a supported SourceLang, falling back to the default for unknown values. */
+export function normalizeSourceLang(value: unknown): SourceLang {
+  return hasOwnKey(SOURCE_LANG_CONFIG, value)
+    ? (value as SourceLang)
+    : DEFAULT_SETTINGS.sourceLang;
+}
+
+/** Returns a supported TargetLang, falling back to the default for unknown values. */
+export function normalizeTargetLang(value: unknown): TargetLang {
+  return hasOwnKey(TARGET_LANG_CONFIG, value)
+    ? (value as TargetLang)
+    : DEFAULT_SETTINGS.targetLang;
+}
 
 export const AUDIO_CONFIG = {
   TARGET_SAMPLE_RATE: 16000,
@@ -67,7 +131,7 @@ export const API_CONFIG = {
 } as const;
 
 export const OVERLAY_CONFIG = {
-  ROOT_ID: 'jp-sub-ext-root',
+  ROOT_ID: 'lang-sub-ext-root',
   AUTO_FADE_MS: 8000,
   MIN_FONT_SIZE: 14,
   MAX_FONT_SIZE: 40,
@@ -84,9 +148,14 @@ export const AUDIO_TOKENS_PER_SECOND = 32;
 export const MONTHLY_BUDGET_REFERENCE_USD = 10.0;
 
 export const STORAGE_KEYS = {
+  SETTINGS: 'lang_sub_settings',
+  MONTHLY_USAGE: 'lang_sub_monthly_usage',
+  SESSION_STATE: 'lang_sub_session_state',
+} as const;
+
+export const LEGACY_STORAGE_KEYS = {
   SETTINGS: 'jp_sub_settings',
   MONTHLY_USAGE: 'jp_sub_monthly_usage',
-  SESSION_STATE: 'jp_sub_session_state',
 } as const;
 
 export function createEmptyUsage(): SessionUsage {

@@ -1,4 +1,4 @@
-# Technical Specification: Real-Time Online Video Subtitle Chrome Extension (MVP: Japanese → ZH/EN)
+# Technical Specification: Real-Time Online Video Subtitle Chrome Extension (Multi-Language → ZH/EN)
 
 > **Document Purpose**: Self-contained implementation specification intended to be handed directly to Antigravity (or an engineering agent) to scaffold, implement, and verify the Chrome Extension MVP end-to-end.
 
@@ -11,12 +11,12 @@ When watching online videos in non-Chinese/non-English languages without subtitl
 
 ### 1.2 MVP Goals
 - **Platform**: Chrome Desktop Extension (**Manifest V3**).
-- **Source Language (MVP)**: Japanese (`ja`), architected so additional source languages can be added via config without structural changes.
+- **Source Language**: Auto-detect (`auto`, default) plus explicit presets (`ja`, `ko`, `es`, `fr`, `de`) configured via `SOURCE_LANG_CONFIG` so additional source languages can be added via config without structural changes.
 - **Target Languages**: Simplified Chinese (`zh-CN`, default) and English (`en`).
 - **Auth / Billing Model**: **BYOK (Bring Your Own Key)** — user supplies their own Google AI Studio **Gemini API Key**, stored locally in `chrome.storage.local`. Zero backend server required.
 - **Core UX**:
   - One-click start/stop capturing audio from the current active browser tab.
-  - Non-blocking floating subtitle bar overlaid on the page, supporting **bilingual mode** (Japanese + translation) or **translation-only mode**.
+  - Non-blocking floating subtitle bar overlaid on the page, supporting **bilingual mode** (original + translation) or **translation-only mode**.
   - Works seamlessly in **fullscreen video mode**.
   - Built-in local usage/cost tracker to help users monitor their Google AI Pro (\$10/month) or free-tier Gemini API budget.
 
@@ -172,7 +172,7 @@ Use **Structured Output (`responseMimeType: "application/json"`)** and **Sliding
 
 ### 3.4 Subtitle Overlay UI (`src/content/overlay.ts`)
 
-- **Isolation**: Mount a single `<div id="jp-sub-ext-root">` hosting a Shadow DOM (`attachShadow({ mode: 'open' })`) so target page CSS cannot break subtitle styling.
+- **Isolation**: Mount a single `<div id="lang-sub-ext-root">` hosting a Shadow DOM (`attachShadow({ mode: 'open' })`) so target page CSS cannot break subtitle styling.
 - **Fullscreen Compatibility**:
   - Listen to `document.addEventListener('fullscreenchange', updateHostParent)` (and `webkitfullscreenchange`).
   - Helper `updateHostParent()`:
@@ -186,7 +186,7 @@ Use **Structured Output (`responseMimeType: "application/json"`)** and **Sliding
 - **Visual & Interactive Features**:
   - Semi-transparent dark pill background (`rgba(12, 12, 16, 0.78)` with subtle `backdrop-filter: blur(6px)`), crisp text shadow for readability.
   - Display modes:
-    - **Bilingual (default)**: Translation (larger, bright white, e.g. `22px`) + Japanese original (smaller, muted light gray, e.g. `14px`) stacked cleanly.
+    - **Bilingual (default)**: Translation (larger, bright white, e.g. `22px`) + source-language original (smaller, muted light gray, e.g. `14px`) stacked cleanly.
     - **Translation Only**: Single clean translated block.
   - **Auto-fade**: Fade out or dim subtitle after `8 seconds` of silence so it doesn't linger over silent scenes.
   - **Drag to Reposition**: Pointer events (`pointerdown`/`pointermove`/`pointerup`) on the subtitle container; store normalized `{ xPercent, yPercent }` in `chrome.storage.local`.
@@ -202,9 +202,9 @@ Use **Structured Output (`responseMimeType: "application/json"`)** and **Sliding
 ```json
 {
   "manifest_version": 3,
-  "name": "JP Video Live Subtitles",
-  "version": "0.1.0",
-  "description": "Real-time Japanese to Chinese/English video subtitles powered by Gemini API (BYOK).",
+  "name": "Live Video Subtitles",
+  "version": "0.2.0",
+  "description": "Real-time multi-language video subtitles powered by Gemini API (BYOK).",
   "permissions": [
     "tabCapture",
     "offscreen",
@@ -221,12 +221,12 @@ Use **Structured Output (`responseMimeType: "application/json"`)** and **Sliding
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "JP Live Subtitles"
+    "default_title": "Live Video Subtitles"
   }
 }
 ```
 
-> **Privacy Win**: Using `activeTab` + `chrome.scripting.executeScript` avoids requesting invasive `<all_urls>` host permissions. `content.js` is injected into the active tab only when the user clicks "Start", with an idempotency guard (`window.__JP_SUB_EXT_LOADED__`).
+> **Privacy Win**: Using `activeTab` + `chrome.scripting.executeScript` avoids requesting invasive `<all_urls>` host permissions. `content.js` is injected into the active tab only when the user clicks "Start", with an idempotency guard (`window.__LANG_SUB_EXT_LOADED__`).
 
 ### 4.2 Typed Message Contracts (`src/shared/messages.ts`)
 
@@ -283,7 +283,7 @@ export type RuntimeMessage =
 ### 5.2 Directory Layout
 
 ```text
-jp-sub-extension/
+lang-sub-extension/
 ├── manifest.json
 ├── package.json
 ├── tsconfig.json
@@ -360,9 +360,9 @@ The Popup should display a live **Session & Monthly Usage Estimate** using `usag
 
 ### Manual E2E Verification (Unpacked Extension in Chrome)
 - [ ] Load `dist/` in `chrome://extensions` with zero manifest/console errors.
-- [ ] Open a Japanese YouTube video without subtitles → click extension → enter Gemini API Key → click **Start**.
+- [ ] Open a foreign-language YouTube video without subtitles → click extension → enter Gemini API Key → click **Start**.
 - [ ] **Audio Check**: Video audio remains clearly audible through speakers (no muting, no echo/double sound).
-- [ ] **Subtitle Check**: Japanese + Chinese subtitles appear within ~2–4s of speech and update smoothly as video plays.
+- [ ] **Subtitle Check**: Bilingual subtitles appear within ~2–4s of speech and update smoothly as video plays.
 - [ ] **Fullscreen Check**: Enter video fullscreen → subtitles remain visible and draggable; exit fullscreen → subtitles return cleanly.
 - [ ] **Cleanup Check**: Close the tab while capturing → Offscreen Document terminates cleanly and Popup resets to Idle on next open.
 - [ ] **Usage Meter Check**: Session audio duration & estimated USD cost increment accurately in Popup.
