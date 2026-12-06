@@ -145,7 +145,8 @@ const OVERLAY_STYLES = `
   word-break: break-word;
 }
 
-.lang-sub-box.translation-only .lang-sub-source {
+.lang-sub-box.translation-only .lang-sub-source,
+.lang-sub-source:empty {
   display: none;
 }
 
@@ -223,6 +224,26 @@ const OVERLAY_STYLES = `
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
+}
+
+function normalizeForCompare(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Returns the source line to render beneath the translation, or '' when it
+ * would just duplicate the translation (e.g. auto-detect on speech that is
+ * already in the target language).
+ */
+export function getDisplaySourceText(
+  sourceText: string,
+  translatedText: string,
+): string {
+  if (!translatedText.trim()) return '';
+  if (normalizeForCompare(sourceText) === normalizeForCompare(translatedText)) {
+    return '';
+  }
+  return sourceText;
 }
 
 export class SubtitleOverlay {
@@ -484,7 +505,10 @@ export class SubtitleOverlay {
     this.renderMetaRow();
     this.translatedEl.textContent =
       payload.translatedText || payload.sourceText;
-    this.sourceEl.textContent = payload.sourceText;
+    this.sourceEl.textContent = getDisplaySourceText(
+      payload.sourceText,
+      payload.translatedText,
+    );
 
     this.showBox(false);
     this.scheduleAutoFade(OVERLAY_CONFIG.AUTO_FADE_MS);

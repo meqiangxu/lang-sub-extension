@@ -2,6 +2,8 @@ import {
   API_CONFIG,
   AUDIO_TOKENS_PER_SECOND,
   estimateCostUsd,
+  normalizeSourceLang,
+  normalizeTargetLang,
   SOURCE_LANG_CONFIG,
   TARGET_LANG_CONFIG,
 } from '../shared/constants';
@@ -109,10 +111,12 @@ interface GeminiListModelsResponse {
 }
 
 function buildSystemInstruction(
-  sourceLang: SourceLang,
-  targetLang: TargetLang,
+  rawSourceLang: SourceLang,
+  rawTargetLang: TargetLang,
 ): string {
-  const targetName = TARGET_LANG_CONFIG[targetLang].name;
+  const sourceLang = normalizeSourceLang(rawSourceLang);
+  const targetName =
+    TARGET_LANG_CONFIG[normalizeTargetLang(rawTargetLang)].name;
   if (sourceLang === 'auto') {
     return [
       'You are a real-time subtitle translator for online videos.',
@@ -137,11 +141,13 @@ function buildSystemInstruction(
 }
 
 function buildUserPrompt(
-  sourceLang: SourceLang,
-  targetLang: TargetLang,
+  rawSourceLang: SourceLang,
+  rawTargetLang: TargetLang,
   contextPrompt?: string,
 ): string {
-  const targetName = TARGET_LANG_CONFIG[targetLang].name;
+  const sourceLang = normalizeSourceLang(rawSourceLang);
+  const targetName =
+    TARGET_LANG_CONFIG[normalizeTargetLang(rawTargetLang)].name;
   const instruction =
     sourceLang === 'auto'
       ? `Now detect the spoken language, transcribe it, and translate the attached audio clip into ${targetName}:`

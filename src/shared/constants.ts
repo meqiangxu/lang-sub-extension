@@ -87,6 +87,26 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   overlayPos: {xPercent: 50, yPercent: 88},
 };
 
+function hasOwnKey(obj: object, key: unknown): boolean {
+  return (
+    typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key)
+  );
+}
+
+/** Returns a supported SourceLang, falling back to the default for unknown values. */
+export function normalizeSourceLang(value: unknown): SourceLang {
+  return hasOwnKey(SOURCE_LANG_CONFIG, value)
+    ? (value as SourceLang)
+    : DEFAULT_SETTINGS.sourceLang;
+}
+
+/** Returns a supported TargetLang, falling back to the default for unknown values. */
+export function normalizeTargetLang(value: unknown): TargetLang {
+  return hasOwnKey(TARGET_LANG_CONFIG, value)
+    ? (value as TargetLang)
+    : DEFAULT_SETTINGS.targetLang;
+}
+
 export const AUDIO_CONFIG = {
   TARGET_SAMPLE_RATE: 16000,
   PRE_ROLL_MS: 300,

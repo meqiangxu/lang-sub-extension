@@ -4,6 +4,8 @@ import {
   createIdleSessionState,
   DEFAULT_SETTINGS,
   getCurrentMonthKey,
+  normalizeSourceLang,
+  normalizeTargetLang,
   STORAGE_KEYS,
 } from './constants';
 import type {
@@ -17,15 +19,20 @@ export function mergeSettings(
   base: ExtensionSettings,
   partial?: Partial<ExtensionSettings>,
 ): ExtensionSettings {
-  if (!partial) return {...base, overlayPos: {...base.overlayPos}};
-  return {
-    ...base,
-    ...partial,
-    overlayPos: {
-      ...base.overlayPos,
-      ...(partial.overlayPos ?? {}),
-    },
-  };
+  const merged: ExtensionSettings = partial
+    ? {
+        ...base,
+        ...partial,
+        overlayPos: {
+          ...base.overlayPos,
+          ...(partial.overlayPos ?? {}),
+        },
+      }
+    : {...base, overlayPos: {...base.overlayPos}};
+  // Guard against unsupported/corrupted language codes in storage
+  merged.sourceLang = normalizeSourceLang(merged.sourceLang);
+  merged.targetLang = normalizeTargetLang(merged.targetLang);
+  return merged;
 }
 
 export async function loadSettings(): Promise<ExtensionSettings> {

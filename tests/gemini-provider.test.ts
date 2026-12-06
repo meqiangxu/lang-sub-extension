@@ -532,4 +532,46 @@ describe('gemini-provider', () => {
     expect(result.sourceText).toBe('Bonjour tout le monde');
     expect(result.translatedText).toBe('大家好');
   });
+
+  it('falls back to auto-detect prompts instead of throwing for an unsupported sourceLang', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    is_speech: true,
+                    source_text: 'Olá',
+                    translated_text: 'Hello',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-api-key',
+      modelId: 'gemini-3-flash-preview',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'pt' as unknown as 'auto',
+      targetLang: 'en',
+    });
+
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(sentBody.systemInstruction.parts[0].text).toContain(
+      'Automatically detect the spoken language',
+    );
+    expect(result.translatedText).toBe('Hello');
+  });
 });
