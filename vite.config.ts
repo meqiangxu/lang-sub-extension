@@ -39,12 +39,12 @@ function extensionBundlePlugin(): Plugin {
         fileName: string;
       }> = [
         {
-          name: 'JpSubContent',
+          name: 'LangSubContent',
           entry: resolve(rootDir, 'src/content/content.ts'),
           fileName: 'content.js',
         },
         {
-          name: 'JpSubAudioWorklet',
+          name: 'LangSubAudioWorklet',
           entry: resolve(rootDir, 'src/offscreen/audio-processor.worklet.ts'),
           fileName: 'audio-processor.worklet.js',
         },

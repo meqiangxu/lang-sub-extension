@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   OVERLAY_CONFIG,
+  SOURCE_LANG_CONFIG,
   TARGET_LANG_CONFIG,
 } from '../shared/constants';
 import type {
@@ -23,7 +24,7 @@ const OVERLAY_STYLES = `
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif !important;
 }
 
-.jp-sub-box {
+.lang-sub-box {
   position: fixed;
   left: 50%;
   top: 88%;
@@ -32,7 +33,7 @@ const OVERLAY_STYLES = `
   min-width: 180px;
   padding: 10px 18px 11px;
   border-radius: 12px;
-  background: rgba(12, 12, 16, var(--jp-sub-bg-opacity, 0.78));
+  background: rgba(12, 12, 16, var(--lang-sub-bg-opacity, 0.78));
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -47,29 +48,29 @@ const OVERLAY_STYLES = `
   visibility: hidden;
 }
 
-.jp-sub-box.visible {
+.lang-sub-box.visible {
   opacity: 1;
   visibility: visible;
 }
 
-.jp-sub-box.faded {
+.lang-sub-box.faded {
   opacity: 0;
   pointer-events: none;
 }
 
-.jp-sub-box.hidden-by-user {
+.lang-sub-box.hidden-by-user {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
 }
 
-.jp-sub-box.dragging {
+.lang-sub-box.dragging {
   cursor: grabbing;
   transition: none;
   border-color: rgba(96, 195, 255, 0.65);
 }
 
-.jp-sub-controls {
+.lang-sub-controls {
   position: absolute;
   bottom: calc(100% + 4px);
   right: 0;
@@ -86,7 +87,7 @@ const OVERLAY_STYLES = `
   transition: opacity 160ms ease;
 }
 
-.jp-sub-controls::after {
+.lang-sub-controls::after {
   content: "";
   position: absolute;
   left: 0;
@@ -95,13 +96,13 @@ const OVERLAY_STYLES = `
   height: 8px;
 }
 
-.jp-sub-box:hover .jp-sub-controls,
-.jp-sub-controls:hover {
+.lang-sub-box:hover .lang-sub-controls,
+.lang-sub-controls:hover {
   opacity: 1;
   pointer-events: auto;
 }
 
-.jp-sub-btn {
+.lang-sub-btn {
   appearance: none;
   border: none;
   background: rgba(255, 255, 255, 0.08);
@@ -115,17 +116,17 @@ const OVERLAY_STYLES = `
   transition: background 120ms ease, color 120ms ease;
 }
 
-.jp-sub-btn:hover {
+.lang-sub-btn:hover {
   background: rgba(96, 195, 255, 0.28);
   color: #ffffff;
 }
 
-.jp-sub-btn-close:hover {
+.lang-sub-btn-close:hover {
   background: rgba(239, 68, 68, 0.45);
 }
 
-.jp-sub-translated {
-  font-size: var(--jp-sub-font-size, 22px);
+.lang-sub-translated {
+  font-size: var(--lang-sub-font-size, 22px);
   font-weight: 600;
   line-height: 1.38;
   letter-spacing: 0.01em;
@@ -134,9 +135,9 @@ const OVERLAY_STYLES = `
   word-break: break-word;
 }
 
-.jp-sub-source {
+.lang-sub-source {
   margin-top: 4px;
-  font-size: var(--jp-sub-source-size, 14px);
+  font-size: var(--lang-sub-source-size, 14px);
   font-weight: 400;
   line-height: 1.35;
   color: rgba(226, 232, 240, 0.84);
@@ -144,22 +145,22 @@ const OVERLAY_STYLES = `
   word-break: break-word;
 }
 
-.jp-sub-box.translation-only .jp-sub-source {
+.lang-sub-box.translation-only .lang-sub-source {
   display: none;
 }
 
-.jp-sub-meta-row {
+.lang-sub-meta-row {
   display: flex;
   justify-content: center;
   gap: 8px;
   margin-bottom: 5px;
 }
 
-.jp-sub-meta-row:empty {
+.lang-sub-meta-row:empty {
   display: none;
 }
 
-.jp-sub-badge {
+.lang-sub-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -170,19 +171,19 @@ const OVERLAY_STYLES = `
   letter-spacing: 0.02em;
 }
 
-.jp-sub-badge-warn {
+.lang-sub-badge-warn {
   background: rgba(245, 158, 11, 0.22);
   border: 1px solid rgba(251, 191, 36, 0.5);
   color: #fde68a;
 }
 
-.jp-sub-badge-info {
+.lang-sub-badge-info {
   background: rgba(56, 189, 248, 0.18);
   border: 1px solid rgba(56, 189, 248, 0.45);
   color: #bae6fd;
 }
 
-.jp-sub-error {
+.lang-sub-error {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -197,7 +198,7 @@ const OVERLAY_STYLES = `
   line-height: 1.35;
 }
 
-.jp-sub-toast {
+.lang-sub-toast {
   position: fixed;
   left: 50%;
   top: 24px;
@@ -215,7 +216,7 @@ const OVERLAY_STYLES = `
   transition: opacity 180ms ease;
 }
 
-.jp-sub-toast.show {
+.lang-sub-toast.show {
   opacity: 1;
 }
 `;
@@ -279,18 +280,18 @@ export class SubtitleOverlay {
     style.textContent = OVERLAY_STYLES;
 
     this.box = document.createElement('div');
-    this.box.className = 'jp-sub-box';
+    this.box.className = 'lang-sub-box';
     this.box.setAttribute('role', 'region');
     this.box.setAttribute('aria-live', 'polite');
-    this.box.setAttribute('aria-label', 'Live Japanese Video Subtitles');
+    this.box.setAttribute('aria-label', 'Live Video Subtitles');
 
     // Quick hover controls
     const controls = document.createElement('div');
-    controls.className = 'jp-sub-controls';
+    controls.className = 'lang-sub-controls';
 
     const fontDownBtn = document.createElement('button');
     fontDownBtn.type = 'button';
-    fontDownBtn.className = 'jp-sub-btn';
+    fontDownBtn.className = 'lang-sub-btn';
     fontDownBtn.textContent = 'A-';
     fontDownBtn.title = 'Decrease font size';
     fontDownBtn.addEventListener('click', e => {
@@ -300,7 +301,7 @@ export class SubtitleOverlay {
 
     const fontUpBtn = document.createElement('button');
     fontUpBtn.type = 'button';
-    fontUpBtn.className = 'jp-sub-btn';
+    fontUpBtn.className = 'lang-sub-btn';
     fontUpBtn.textContent = 'A+';
     fontUpBtn.title = 'Increase font size';
     fontUpBtn.addEventListener('click', e => {
@@ -310,7 +311,7 @@ export class SubtitleOverlay {
 
     this.modeBtn = document.createElement('button');
     this.modeBtn.type = 'button';
-    this.modeBtn.className = 'jp-sub-btn';
+    this.modeBtn.className = 'lang-sub-btn';
     this.modeBtn.title = 'Toggle bilingual / translation-only mode';
     this.modeBtn.addEventListener('click', e => {
       e.stopPropagation();
@@ -319,7 +320,7 @@ export class SubtitleOverlay {
 
     const hideBtn = document.createElement('button');
     hideBtn.type = 'button';
-    hideBtn.className = 'jp-sub-btn jp-sub-btn-close';
+    hideBtn.className = 'lang-sub-btn lang-sub-btn-close';
     hideBtn.textContent = '×';
     hideBtn.title = 'Hide subtitles (Alt+S to restore)';
     hideBtn.addEventListener('click', e => {
@@ -330,18 +331,18 @@ export class SubtitleOverlay {
     controls.append(fontDownBtn, fontUpBtn, this.modeBtn, hideBtn);
 
     this.metaRow = document.createElement('div');
-    this.metaRow.className = 'jp-sub-meta-row';
+    this.metaRow.className = 'lang-sub-meta-row';
 
     this.translatedEl = document.createElement('div');
-    this.translatedEl.className = 'jp-sub-translated';
+    this.translatedEl.className = 'lang-sub-translated';
 
     this.sourceEl = document.createElement('div');
-    this.sourceEl.className = 'jp-sub-source';
+    this.sourceEl.className = 'lang-sub-source';
 
     this.box.append(controls, this.metaRow, this.translatedEl, this.sourceEl);
 
     this.toastEl = document.createElement('div');
-    this.toastEl.className = 'jp-sub-toast';
+    this.toastEl.className = 'lang-sub-toast';
 
     this.shadow.append(style, this.box, this.toastEl);
 
@@ -404,8 +405,13 @@ export class SubtitleOverlay {
       this.sourceEl.textContent = '';
       this.metaRow.innerHTML = '';
       const listening = document.createElement('span');
-      listening.className = 'jp-sub-badge jp-sub-badge-info';
-      listening.textContent = 'Listening for Japanese speech...';
+      listening.className = 'lang-sub-badge lang-sub-badge-info';
+      const srcCfg =
+        SOURCE_LANG_CONFIG[this.settings.sourceLang] ?? SOURCE_LANG_CONFIG.auto;
+      listening.textContent =
+        this.settings.sourceLang === 'auto'
+          ? 'Listening for speech...'
+          : `Listening for ${srcCfg.name} speech...`;
       this.metaRow.appendChild(listening);
       this.showBox(true);
       this.scheduleAutoFade(4000);
@@ -439,14 +445,14 @@ export class SubtitleOverlay {
     this.metaRow.innerHTML = '';
 
     const banner = document.createElement('div');
-    banner.className = 'jp-sub-error';
+    banner.className = 'lang-sub-error';
 
     const text = document.createElement('span');
-    text.textContent = `JP Live Subtitles: ${message}`;
+    text.textContent = `Live Subtitles: ${message}`;
 
     const dismiss = document.createElement('button');
     dismiss.type = 'button';
-    dismiss.className = 'jp-sub-btn jp-sub-btn-close';
+    dismiss.className = 'lang-sub-btn lang-sub-btn-close';
     dismiss.textContent = '×';
     dismiss.addEventListener('click', e => {
       e.stopPropagation();
@@ -488,7 +494,7 @@ export class SubtitleOverlay {
     this.metaRow.innerHTML = '';
     if (this.activeStatusBadge) {
       const badge = document.createElement('span');
-      badge.className = 'jp-sub-badge jp-sub-badge-warn';
+      badge.className = 'lang-sub-badge lang-sub-badge-warn';
       badge.textContent = this.activeStatusBadge;
       this.metaRow.appendChild(badge);
     }
@@ -532,9 +538,9 @@ export class SubtitleOverlay {
     const sourceSize = Math.max(12, Math.round(fontSize * 0.64));
     const opacity = clamp(this.settings.bgOpacity, 0.2, 1.0);
 
-    this.box.style.setProperty('--jp-sub-font-size', `${fontSize}px`);
-    this.box.style.setProperty('--jp-sub-source-size', `${sourceSize}px`);
-    this.box.style.setProperty('--jp-sub-bg-opacity', String(opacity));
+    this.box.style.setProperty('--lang-sub-font-size', `${fontSize}px`);
+    this.box.style.setProperty('--lang-sub-source-size', `${sourceSize}px`);
+    this.box.style.setProperty('--lang-sub-bg-opacity', String(opacity));
 
     this.box.classList.toggle(
       'translation-only',
@@ -552,15 +558,17 @@ export class SubtitleOverlay {
   }
 
   private updateModeButtonLabel(): void {
-    const tgtShort =
-      TARGET_LANG_CONFIG[this.settings.targetLang]?.shortLabel ?? '中';
+    const srcCfg =
+      SOURCE_LANG_CONFIG[this.settings.sourceLang] ?? SOURCE_LANG_CONFIG.auto;
+    const tgtCfg =
+      TARGET_LANG_CONFIG[this.settings.targetLang] ??
+      TARGET_LANG_CONFIG['zh-CN'];
     if (this.settings.displayMode === 'bilingual') {
-      this.modeBtn.textContent =
-        this.settings.targetLang === 'zh-CN'
-          ? `日+${tgtShort}`
-          : `JA+${tgtShort}`;
+      const srcLabel =
+        this.settings.targetLang === 'zh-CN' ? srcCfg.shortLabel : srcCfg.tag;
+      this.modeBtn.textContent = `${srcLabel}+${tgtCfg.shortLabel}`;
     } else {
-      this.modeBtn.textContent = tgtShort;
+      this.modeBtn.textContent = tgtCfg.shortLabel;
     }
   }
 

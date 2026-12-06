@@ -4,7 +4,10 @@ import {
   DEFAULT_SETTINGS,
   MODEL_PRESETS,
   MONTHLY_BUDGET_REFERENCE_USD,
+  SOURCE_LANG_CONFIG,
+  SOURCE_LANG_ORDER,
   STORAGE_KEYS,
+  TARGET_LANG_CONFIG,
 } from '../shared/constants';
 import type {
   ActionResponse,
@@ -22,12 +25,14 @@ import type {
   MonthlyUsage,
   SessionState,
   SessionUsage,
+  SourceLang,
   TargetLang,
 } from '../shared/types';
 
 const CUSTOM_MODEL_VALUE = '__custom__';
 
 const els = {
+  brandSub: document.getElementById('brand-sub') as HTMLParagraphElement,
   statusPill: document.getElementById('status-pill') as HTMLSpanElement,
   toggleCaptureBtn: document.getElementById(
     'toggle-capture-btn',
@@ -45,6 +50,9 @@ const els = {
   modelCustomInput: document.getElementById(
     'model-custom-input',
   ) as HTMLInputElement,
+  sourceLangSelect: document.getElementById(
+    'source-lang-select',
+  ) as HTMLSelectElement,
   targetLangSelect: document.getElementById(
     'target-lang-select',
   ) as HTMLSelectElement,
@@ -168,11 +176,37 @@ function renderModelOptions(selectedModelId: string): void {
   els.modelCustomInput.value = selectedModelId;
 }
 
+function renderSourceLangOptions(selectedSourceLang: SourceLang): void {
+  if (els.sourceLangSelect.options.length === 0) {
+    for (const lang of SOURCE_LANG_ORDER) {
+      const opt = document.createElement('option');
+      opt.value = lang;
+      opt.textContent = SOURCE_LANG_CONFIG[lang].optionLabel;
+      els.sourceLangSelect.appendChild(opt);
+    }
+  }
+  els.sourceLangSelect.value = SOURCE_LANG_CONFIG[selectedSourceLang]
+    ? selectedSourceLang
+    : DEFAULT_SETTINGS.sourceLang;
+}
+
+function updateBrandSub(sourceLang: SourceLang, targetLang: TargetLang): void {
+  const srcName =
+    SOURCE_LANG_CONFIG[sourceLang]?.name ??
+    SOURCE_LANG_CONFIG[DEFAULT_SETTINGS.sourceLang].name;
+  const tgtTag =
+    TARGET_LANG_CONFIG[targetLang]?.tag ??
+    TARGET_LANG_CONFIG[DEFAULT_SETTINGS.targetLang].tag;
+  els.brandSub.textContent = `Gemini BYOK · ${srcName} → ${tgtTag}`;
+}
+
 function renderSettings(settings: ExtensionSettings): void {
   currentSettings = {...settings, overlayPos: {...settings.overlayPos}};
   els.apiKeyInput.value = settings.apiKey;
   renderModelOptions(settings.modelId);
+  renderSourceLangOptions(settings.sourceLang);
   els.targetLangSelect.value = settings.targetLang;
+  updateBrandSub(settings.sourceLang, settings.targetLang);
   els.displayModeSelect.value = settings.displayMode;
 
   els.fontSizeRange.value = String(settings.fontSize);
@@ -474,10 +508,16 @@ function bindEvents(): void {
     void persistSettings({modelId});
   });
 
+  els.sourceLangSelect.addEventListener('change', () => {
+    const sourceLang = els.sourceLangSelect.value as SourceLang;
+    updateBrandSub(sourceLang, currentSettings.targetLang);
+    void persistSettings({sourceLang});
+  });
+
   els.targetLangSelect.addEventListener('change', () => {
-    void persistSettings({
-      targetLang: els.targetLangSelect.value as TargetLang,
-    });
+    const targetLang = els.targetLangSelect.value as TargetLang;
+    updateBrandSub(currentSettings.sourceLang, targetLang);
+    void persistSettings({targetLang});
   });
 
   els.displayModeSelect.addEventListener('change', () => {

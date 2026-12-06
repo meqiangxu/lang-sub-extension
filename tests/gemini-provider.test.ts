@@ -407,4 +407,129 @@ describe('gemini-provider', () => {
     const testRes = await provider.testConnection();
     expect(testRes).toEqual({ok: true});
   });
+
+  it('builds language-specific prompts for ko, es, fr, and de source languages', async () => {
+    const cases = [
+      {
+        sourceLang: 'ko' as const,
+        targetLang: 'zh-CN' as const,
+        expectedSource: 'Korean',
+        expectedTarget: 'Simplified Chinese',
+      },
+      {
+        sourceLang: 'es' as const,
+        targetLang: 'en' as const,
+        expectedSource: 'Spanish',
+        expectedTarget: 'English',
+      },
+      {
+        sourceLang: 'fr' as const,
+        targetLang: 'zh-CN' as const,
+        expectedSource: 'French',
+        expectedTarget: 'Simplified Chinese',
+      },
+      {
+        sourceLang: 'de' as const,
+        targetLang: 'en' as const,
+        expectedSource: 'German',
+        expectedTarget: 'English',
+      },
+    ];
+
+    for (const c of cases) {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        jsonResponse({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      is_speech: true,
+                      source_text: 'sample',
+                      translated_text: 'translated',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+
+      const provider = new GeminiProvider({
+        apiKey: 'test-api-key',
+        modelId: 'gemini-3-flash-preview',
+        fetchFn: fetchMock,
+      });
+
+      await provider.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 2,
+        sourceLang: c.sourceLang,
+        targetLang: c.targetLang,
+      });
+
+      const sentBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      const sysText: string = sentBody.systemInstruction.parts[0].text;
+      const userText: string = sentBody.contents[0].parts[0].text;
+
+      expect(sysText).toContain(`${c.expectedSource} online videos`);
+      expect(sysText).toContain(`spoken ${c.expectedSource} audio`);
+      expect(sysText).toContain(c.expectedTarget);
+      expect(userText).toContain(
+        `attached ${c.expectedSource} audio clip into ${c.expectedTarget}`,
+      );
+    }
+  });
+
+  it('builds auto-detect prompts when sourceLang is auto', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    is_speech: true,
+                    source_text: 'Bonjour tout le monde',
+                    translated_text: '大家好',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-api-key',
+      modelId: 'gemini-3-flash-preview',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+    });
+
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const sysText: string = sentBody.systemInstruction.parts[0].text;
+    const userText: string = sentBody.contents[0].parts[0].text;
+
+    expect(sysText).toContain('Automatically detect the spoken language');
+    expect(sysText).toContain('Simplified Chinese');
+    expect(sysText).not.toContain('Japanese');
+    expect(userText).toContain(
+      'detect the spoken language, transcribe it, and translate the attached audio clip into Simplified Chinese',
+    );
+    expect(result.sourceText).toBe('Bonjour tout le monde');
+    expect(result.translatedText).toBe('大家好');
+  });
 });

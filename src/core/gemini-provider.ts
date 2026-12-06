@@ -112,8 +112,20 @@ function buildSystemInstruction(
   sourceLang: SourceLang,
   targetLang: TargetLang,
 ): string {
-  const sourceName = SOURCE_LANG_CONFIG[sourceLang].name;
   const targetName = TARGET_LANG_CONFIG[targetLang].name;
+  if (sourceLang === 'auto') {
+    return [
+      'You are a real-time subtitle translator for online videos.',
+      `Automatically detect the spoken language in the audio, transcribe it accurately in its original language, and translate it into natural, idiomatic ${targetName}.`,
+      'Rules:',
+      '1. Use the provided recent subtitle context ONLY to resolve pronouns, names, and split sentences; do NOT repeat previous sentences.',
+      '2. If the audio contains only background music, silence, sound effects, or unintelligible noise with no human speech, return is_speech: false and empty strings.',
+      `3. If the spoken audio is already in ${targetName}, transcribe it cleanly into both source_text and translated_text.`,
+      '4. Keep subtitles concise and readable for video viewing (no explanations, no markdown, no notes).',
+    ].join('\n');
+  }
+
+  const sourceName = SOURCE_LANG_CONFIG[sourceLang].name;
   return [
     `You are a real-time subtitle translator for ${sourceName} online videos.`,
     `Transcribe the spoken ${sourceName} audio accurately and translate it into natural, idiomatic ${targetName}.`,
@@ -129,9 +141,11 @@ function buildUserPrompt(
   targetLang: TargetLang,
   contextPrompt?: string,
 ): string {
-  const sourceName = SOURCE_LANG_CONFIG[sourceLang].name;
   const targetName = TARGET_LANG_CONFIG[targetLang].name;
-  const instruction = `Now transcribe and translate the attached ${sourceName} audio clip into ${targetName}:`;
+  const instruction =
+    sourceLang === 'auto'
+      ? `Now detect the spoken language, transcribe it, and translate the attached audio clip into ${targetName}:`
+      : `Now transcribe and translate the attached ${SOURCE_LANG_CONFIG[sourceLang].name} audio clip into ${targetName}:`;
   if (contextPrompt && contextPrompt.trim().length > 0) {
     return `${contextPrompt.trim()}\n\n${instruction}`;
   }

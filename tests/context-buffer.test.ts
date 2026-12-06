@@ -72,4 +72,31 @@ describe('context-buffer', () => {
     expect(buffer.size).toBe(0);
     expect(buffer.format()).toBe('');
   });
+
+  it('formats context tags for auto-detect and additional source languages (ko, es, fr, de)', () => {
+    const buffer = new ContextBuffer(4);
+    buffer.push({
+      sourceText: '안녕하세요',
+      translatedText: '你好',
+      isSpeech: true,
+    });
+
+    expect(buffer.format('ko', 'zh-CN')).toContain(
+      '- [KO] 안녕하세요 -> [ZH] 你好',
+    );
+    expect(buffer.format('es', 'en')).toContain(
+      '- [ES] 안녕하세요 -> [EN] 你好',
+    );
+    expect(buffer.format('fr', 'zh-CN')).toContain(
+      '- [FR] 안녕하세요 -> [ZH] 你好',
+    );
+    expect(buffer.format('de', 'en')).toContain(
+      '- [DE] 안녕하세요 -> [EN] 你好',
+    );
+    expect(buffer.format('auto', 'zh-CN')).toContain(
+      '- [AUTO] 안녕하세요 -> [ZH] 你好',
+    );
+    // Default sourceLang is auto
+    expect(buffer.format()).toContain('- [AUTO] 안녕하세요 -> [ZH] 你好');
+  });
 });

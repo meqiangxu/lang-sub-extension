@@ -51,13 +51,15 @@ export class ContextBuffer {
   }
 
   format(
-    sourceLang: SourceLang = 'ja',
+    sourceLang: SourceLang = 'auto',
     targetLang: TargetLang = 'zh-CN',
   ): string {
     if (this.items.length === 0) return '';
 
-    const srcTag = SOURCE_LANG_CONFIG[sourceLang].tag;
-    const tgtTag = TARGET_LANG_CONFIG[targetLang].tag;
+    const srcTag =
+      SOURCE_LANG_CONFIG[sourceLang]?.tag ?? SOURCE_LANG_CONFIG.auto.tag;
+    const tgtTag =
+      TARGET_LANG_CONFIG[targetLang]?.tag ?? TARGET_LANG_CONFIG['zh-CN'].tag;
 
     const lines = this.items.map(
       item =>

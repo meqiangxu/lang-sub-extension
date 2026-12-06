@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Real-time Japanese to Chinese/English online video subtitles Chrome Extension (MV3) powered by Gemini API (BYOK).",
+  "description": "Real-time multi-language online video subtitles Chrome Extension (MV3) powered by Gemini API (BYOK).",
   "repository": {
     "type": "git",
     "url": "https://github.com/meqiangxu/lang-sub-extension.git"

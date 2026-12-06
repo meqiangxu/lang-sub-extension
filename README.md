@@ -1,11 +1,11 @@
-# JP Video Live Subtitles (`lang-sub-extension`)
+# Live Video Subtitles (`lang-sub-extension`)
 
 [![CI](https://github.com/meqiangxu/lang-sub-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/meqiangxu/lang-sub-extension/actions/workflows/ci.yml)
 [![Code Style: Google](https://img.shields.io/badge/code%20style-google-blueviolet.svg)](https://github.com/google/gts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
 
-A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (MVP: **Japanese → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK — Bring Your Own Key)**.
+A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK — Bring Your Own Key)**.
 
 No backend server required. Your Gemini API Key stays strictly in local browser storage (`chrome.storage.local`).
 
@@ -66,7 +66,7 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a Japanese video tab, click the **JP Live Subtitles** toolbar icon, paste your Gemini API Key, click **Test**, and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, paste your Gemini API Key, click **Test**, choose your Source & Target languages (or leave Source on **Auto-detect**), and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 

@@ -274,10 +274,10 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
       // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
       console.warn(
-        `[JP Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
+        `[Lang Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
       );
     } else {
-      console.warn(`[JP Sub] Unexpected chunk #${item.seq} error:`, err);
+      console.warn(`[Lang Sub] Unexpected chunk #${item.seq} error:`, err);
     }
   } finally {
     activeControllers.delete(controller);
@@ -416,7 +416,7 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
       modelId: partial.modelId,
     });
   }
-  if (partial.targetLang !== undefined) {
+  if (partial.sourceLang !== undefined || partial.targetLang !== undefined) {
     contextBuffer.clear();
   }
 }

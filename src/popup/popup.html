@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JP Live Subtitles</title>
+    <title>Live Video Subtitles</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -12,8 +12,8 @@
         <div class="brand">
           <div class="brand-dot" aria-hidden="true"></div>
           <div>
-            <h1 class="brand-title">JP Live Subtitles</h1>
-            <p class="brand-sub">Gemini BYOK · Japanese → ZH / EN</p>
+            <h1 class="brand-title">Live Video Subtitles</h1>
+            <p id="brand-sub" class="brand-sub">Gemini BYOK · Auto-detect → ZH</p>
           </div>
         </div>
         <span id="status-pill" class="status-pill status-idle">Idle</span>
@@ -77,21 +77,26 @@
 
         <div class="grid-2">
           <label class="field">
+            <span class="field-label">Source Language</span>
+            <select id="source-lang-select"></select>
+          </label>
+
+          <label class="field">
             <span class="field-label">Target Language</span>
             <select id="target-lang-select">
               <option value="zh-CN">简体中文 (ZH)</option>
               <option value="en">English (EN)</option>
             </select>
           </label>
-
-          <label class="field">
-            <span class="field-label">Display Mode</span>
-            <select id="display-mode-select">
-              <option value="bilingual">Bilingual (日+译)</option>
-              <option value="translation-only">Translation Only</option>
-            </select>
-          </label>
         </div>
+
+        <label class="field">
+          <span class="field-label">Display Mode</span>
+          <select id="display-mode-select">
+            <option value="bilingual">Bilingual (Original + Translation)</option>
+            <option value="translation-only">Translation Only</option>
+          </select>
+        </label>
 
         <div class="slider-field">
           <div class="slider-header">
