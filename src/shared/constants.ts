@@ -153,6 +153,11 @@ export const STORAGE_KEYS = {
   SESSION_STATE: 'lang_sub_session_state',
 } as const;
 
+export const LEGACY_STORAGE_KEYS = {
+  SETTINGS: 'jp_sub_settings',
+  MONTHLY_USAGE: 'jp_sub_monthly_usage',
+} as const;
+
 export function createEmptyUsage(): SessionUsage {
   return {
     audioSecondsSent: 0,

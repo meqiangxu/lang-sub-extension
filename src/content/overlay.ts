@@ -411,8 +411,32 @@ export class SubtitleOverlay {
     };
     if (sourceChanged) {
       this.lastDetectedLang = null;
+      if (
+        this.isSessionActive &&
+        !this.hasSubtitle &&
+        !this.activeStatusBadge &&
+        this.box.classList.contains('visible') &&
+        !this.box.classList.contains('faded')
+      ) {
+        this.renderListeningBadge();
+      }
     }
     this.applyVisualSettings();
+  }
+
+  private renderListeningBadge(): void {
+    this.translatedEl.textContent = '';
+    this.sourceEl.textContent = '';
+    this.metaRow.innerHTML = '';
+    const listening = document.createElement('span');
+    listening.className = 'lang-sub-badge lang-sub-badge-info';
+    const srcCfg =
+      SOURCE_LANG_CONFIG[this.settings.sourceLang] ?? SOURCE_LANG_CONFIG.auto;
+    listening.textContent =
+      this.settings.sourceLang === 'auto'
+        ? 'Listening for speech...'
+        : `Listening for ${srcCfg.name} speech...`;
+    this.metaRow.appendChild(listening);
   }
 
   setCapturingState(statusBadge?: string): void {
@@ -429,18 +453,7 @@ export class SubtitleOverlay {
     this.renderMetaRow();
 
     if (!this.hasSubtitle && !this.activeStatusBadge) {
-      this.translatedEl.textContent = '';
-      this.sourceEl.textContent = '';
-      this.metaRow.innerHTML = '';
-      const listening = document.createElement('span');
-      listening.className = 'lang-sub-badge lang-sub-badge-info';
-      const srcCfg =
-        SOURCE_LANG_CONFIG[this.settings.sourceLang] ?? SOURCE_LANG_CONFIG.auto;
-      listening.textContent =
-        this.settings.sourceLang === 'auto'
-          ? 'Listening for speech...'
-          : `Listening for ${srcCfg.name} speech...`;
-      this.metaRow.appendChild(listening);
+      this.renderListeningBadge();
       this.showBox(true);
       this.scheduleAutoFade(4000);
     } else if (this.activeStatusBadge) {

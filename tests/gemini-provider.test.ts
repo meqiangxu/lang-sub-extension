@@ -586,4 +586,63 @@ describe('gemini-provider', () => {
     );
     expect(result.translatedText).toBe('Hello');
   });
+
+  it('ignores detected_lang when is_speech is false or code format is invalid', async () => {
+    const badCases = [
+      {
+        is_speech: false,
+        source_text: '',
+        translated_text: '',
+        detected_lang: 'ja',
+      },
+      {
+        is_speech: true,
+        source_text: 'こんにちは',
+        translated_text: '你好',
+        detected_lang: 'Japanese',
+      },
+      {
+        is_speech: true,
+        source_text: 'こんにちは',
+        translated_text: '你好',
+        detected_lang: '',
+      },
+      {
+        is_speech: true,
+        source_text: 'こんにちは',
+        translated_text: '你好',
+        detected_lang: '123',
+      },
+    ];
+
+    for (const payload of badCases) {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        jsonResponse({
+          candidates: [
+            {
+              content: {
+                parts: [{text: JSON.stringify(payload)}],
+              },
+            },
+          ],
+        }),
+      );
+
+      const provider = new GeminiProvider({
+        apiKey: 'test-api-key',
+        modelId: 'gemini-3-flash-preview',
+        fetchFn: fetchMock,
+      });
+
+      const result = await provider.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 2,
+        sourceLang: 'auto',
+        targetLang: 'zh-CN',
+      });
+
+      expect(result.detectedLang).toBeUndefined();
+    }
+  });
 });
