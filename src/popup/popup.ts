@@ -3,7 +3,6 @@ import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
 import {
   createEmptyUsage,
   CUSTOM_ENDPOINT_PRESETS,
-  CUSTOM_TRANSLATE_ENDPOINT_PRESETS,
   DEFAULT_SETTINGS,
   MODEL_PRESETS,
   MONTHLY_BUDGET_REFERENCE_USD,
@@ -15,7 +14,6 @@ import {
 } from '../shared/constants';
 import {
   requestOriginPermission,
-  requestOriginPermissions,
   validateEndpointBaseUrl,
 } from '../shared/endpoint-url';
 import type {
@@ -96,39 +94,6 @@ const els = {
   toggleCustomKeyBtn: document.getElementById(
     'toggle-custom-key-btn',
   ) as HTMLButtonElement,
-  translateLlmDetails: document.getElementById(
-    'translate-llm-details',
-  ) as HTMLDetailsElement,
-  translateTestStatus: document.getElementById(
-    'translate-test-status',
-  ) as HTMLSpanElement,
-  customTranslateBaseUrlInput: document.getElementById(
-    'custom-translate-base-url-input',
-  ) as HTMLInputElement,
-  testTranslateBtn: document.getElementById(
-    'test-translate-btn',
-  ) as HTMLButtonElement,
-  customTranslateUrlPresets: document.getElementById(
-    'custom-translate-url-presets',
-  ) as HTMLDivElement,
-  customTranslateModelSelect: document.getElementById(
-    'custom-translate-model-select',
-  ) as HTMLSelectElement,
-  refreshTranslateModelsBtn: document.getElementById(
-    'refresh-translate-models-btn',
-  ) as HTMLButtonElement,
-  customTranslateModelInput: document.getElementById(
-    'custom-translate-model-input',
-  ) as HTMLInputElement,
-  customTranslateApiKeyInput: document.getElementById(
-    'custom-translate-api-key-input',
-  ) as HTMLInputElement,
-  customTranslateHttpTokenWarning: document.getElementById(
-    'custom-translate-http-token-warning',
-  ) as HTMLParagraphElement,
-  toggleTranslateKeyBtn: document.getElementById(
-    'toggle-translate-key-btn',
-  ) as HTMLButtonElement,
   sourceLangSelect: document.getElementById(
     'source-lang-select',
   ) as HTMLSelectElement,
@@ -176,7 +141,6 @@ let currentSession: SessionState = {
 };
 let availableModels: Array<{id: string; label: string}> = [...MODEL_PRESETS];
 let availableCustomModels: Array<{id: string; label: string}> = [];
-let availableTranslateModels: Array<{id: string; label: string}> = [];
 let isBusy = false;
 
 function formatDuration(seconds: number): string {
@@ -231,19 +195,7 @@ function setKeyTestStatus(
   els.keyTestStatus.className = `inline-status ${variant}`;
 }
 
-function setTranslateTestStatus(
-  text: string,
-  variant: 'ok' | 'err' | 'muted' = 'muted',
-): void {
-  els.translateTestStatus.textContent = text;
-  els.translateTestStatus.className = `inline-status ${variant}`;
-}
-
-function updateHttpTokenWarning(
-  baseUrl: string,
-  apiKey: string,
-  targetEl: HTMLParagraphElement = els.customHttpTokenWarning,
-): void {
+function updateHttpTokenWarning(baseUrl: string, apiKey: string): void {
   const hasToken = apiKey.trim().length > 0;
   const validated = validateEndpointBaseUrl(baseUrl);
   const showWarning =
@@ -251,7 +203,7 @@ function updateHttpTokenWarning(
     validated.ok &&
     validated.normalizedUrl.startsWith('http://') &&
     !validated.isLocalhost;
-  targetEl.classList.toggle('hidden', !showWarning);
+  els.customHttpTokenWarning.classList.toggle('hidden', !showWarning);
 }
 
 function updateCaptureLockedControls(isCapturing: boolean): void {
@@ -262,12 +214,7 @@ function updateCaptureLockedControls(isCapturing: boolean): void {
   els.providerTypeSelect.title = lockTitle;
   els.customBaseUrlInput.disabled = isCapturing;
   els.customBaseUrlInput.title = lockTitle;
-  els.customTranslateBaseUrlInput.disabled = isCapturing;
-  els.customTranslateBaseUrlInput.title = lockTitle;
-  for (const child of [
-    ...Array.from(els.customUrlPresets.children),
-    ...Array.from(els.customTranslateUrlPresets.children),
-  ]) {
+  for (const child of Array.from(els.customUrlPresets.children)) {
     if (child instanceof HTMLButtonElement) {
       child.disabled = isCapturing;
     }
@@ -275,52 +222,28 @@ function updateCaptureLockedControls(isCapturing: boolean): void {
 }
 
 function renderCustomUrlPresetChips(): void {
-  if (els.customUrlPresets.childElementCount === 0) {
-    for (const preset of CUSTOM_ENDPOINT_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'preset-chip';
-      btn.textContent = preset.label;
-      btn.title = preset.baseUrl;
-      btn.disabled = currentSession.state === 'capturing';
-      btn.addEventListener('click', () => {
-        if (currentSession.state === 'capturing') return;
-        els.customBaseUrlInput.value = preset.baseUrl;
-        setKeyTestStatus('');
-        updateHttpTokenWarning(preset.baseUrl, els.customApiKeyInput.value);
-        updateBrandSub(
-          currentSettings.providerType,
-          preset.baseUrl,
-          currentSettings.sourceLang,
-          currentSettings.targetLang,
-        );
-        void persistSettings({customBaseUrl: preset.baseUrl});
-      });
-      els.customUrlPresets.appendChild(btn);
-    }
-  }
-
-  if (els.customTranslateUrlPresets.childElementCount === 0) {
-    for (const preset of CUSTOM_TRANSLATE_ENDPOINT_PRESETS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'preset-chip';
-      btn.textContent = preset.label;
-      btn.title = preset.baseUrl;
-      btn.disabled = currentSession.state === 'capturing';
-      btn.addEventListener('click', () => {
-        if (currentSession.state === 'capturing') return;
-        els.customTranslateBaseUrlInput.value = preset.baseUrl;
-        setTranslateTestStatus('');
-        updateHttpTokenWarning(
-          preset.baseUrl,
-          els.customTranslateApiKeyInput.value,
-          els.customTranslateHttpTokenWarning,
-        );
-        void persistSettings({customTranslateBaseUrl: preset.baseUrl});
-      });
-      els.customTranslateUrlPresets.appendChild(btn);
-    }
+  if (els.customUrlPresets.childElementCount > 0) return;
+  for (const preset of CUSTOM_ENDPOINT_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-chip';
+    btn.textContent = preset.label;
+    btn.title = preset.baseUrl;
+    btn.disabled = currentSession.state === 'capturing';
+    btn.addEventListener('click', () => {
+      if (currentSession.state === 'capturing') return;
+      els.customBaseUrlInput.value = preset.baseUrl;
+      setKeyTestStatus('');
+      updateHttpTokenWarning(preset.baseUrl, els.customApiKeyInput.value);
+      updateBrandSub(
+        currentSettings.providerType,
+        preset.baseUrl,
+        currentSettings.sourceLang,
+        currentSettings.targetLang,
+      );
+      void persistSettings({customBaseUrl: preset.baseUrl});
+    });
+    els.customUrlPresets.appendChild(btn);
   }
 }
 
@@ -386,35 +309,6 @@ function renderCustomModelOptions(selectedModelId: string): void {
   els.customModelInput.value = selectedModelId;
 }
 
-function renderTranslateModelOptions(selectedModelId: string): void {
-  els.customTranslateModelSelect.innerHTML = '';
-
-  const seen = new Set<string>();
-  for (const model of availableTranslateModels) {
-    if (seen.has(model.id)) continue;
-    seen.add(model.id);
-    const opt = document.createElement('option');
-    opt.value = model.id;
-    opt.textContent = model.label;
-    els.customTranslateModelSelect.appendChild(opt);
-  }
-
-  const customOpt = document.createElement('option');
-  customOpt.value = CUSTOM_MODEL_VALUE;
-  customOpt.textContent =
-    seen.size > 0
-      ? 'Manual model ID...'
-      : 'Click Refresh or enter Model ID below';
-  els.customTranslateModelSelect.appendChild(customOpt);
-
-  if (selectedModelId && seen.has(selectedModelId)) {
-    els.customTranslateModelSelect.value = selectedModelId;
-  } else {
-    els.customTranslateModelSelect.value = CUSTOM_MODEL_VALUE;
-  }
-  els.customTranslateModelInput.value = selectedModelId;
-}
-
 function renderSourceLangOptions(selectedSourceLang: SourceLang): void {
   if (els.sourceLangSelect.options.length === 0) {
     for (const lang of SOURCE_LANG_ORDER) {
@@ -467,21 +361,6 @@ function renderSettings(settings: ExtensionSettings): void {
   els.customApiKeyInput.value = settings.customApiKey;
   updateHttpTokenWarning(settings.customBaseUrl, settings.customApiKey);
   renderCustomModelOptions(settings.customModelId);
-
-  els.customTranslateBaseUrlInput.value = settings.customTranslateBaseUrl;
-  els.customTranslateApiKeyInput.value = settings.customTranslateApiKey;
-  updateHttpTokenWarning(
-    settings.customTranslateBaseUrl,
-    settings.customTranslateApiKey,
-    els.customTranslateHttpTokenWarning,
-  );
-  renderTranslateModelOptions(settings.customTranslateModelId);
-  if (
-    settings.customTranslateBaseUrl.trim() ||
-    settings.customTranslateModelId.trim()
-  ) {
-    els.translateLlmDetails.open = true;
-  }
 
   renderSourceLangOptions(settings.sourceLang);
   els.targetLangSelect.value = settings.targetLang;
@@ -653,33 +532,8 @@ async function handleToggleCapture(): Promise<void> {
         return;
       }
 
-      const rawTranslateUrl = els.customTranslateBaseUrlInput.value.trim();
-      const customTranslateModelId = els.customTranslateModelInput.value.trim();
-      let normalizedTranslateUrl = '';
-      if (rawTranslateUrl || customTranslateModelId) {
-        const translateUrlCheck = validateEndpointBaseUrl(rawTranslateUrl);
-        if (!translateUrlCheck.ok) {
-          els.translateLlmDetails.open = true;
-          showError(`Translation LLM URL: ${translateUrlCheck.error}`);
-          els.customTranslateBaseUrlInput.focus();
-          return;
-        }
-        if (!customTranslateModelId) {
-          els.translateLlmDetails.open = true;
-          showError(
-            'Please enter or select a Translation Model ID (or clear the Translation Base URL to disable it).',
-          );
-          els.customTranslateModelInput.focus();
-          return;
-        }
-        normalizedTranslateUrl = translateUrlCheck.normalizedUrl;
-      }
-
-      // Request single-origin (or deduplicated multi-origin) host permissions from the click gesture
-      const urlsToGrant = normalizedTranslateUrl
-        ? [urlCheck.normalizedUrl, normalizedTranslateUrl]
-        : [urlCheck.normalizedUrl];
-      const perm = await requestOriginPermissions(urlsToGrant);
+      // Request single-origin host permission directly from the user click gesture
+      const perm = await requestOriginPermission(urlCheck.normalizedUrl);
       if (!perm.ok) {
         showError(
           perm.error ?? 'Host permission is required for this endpoint.',
@@ -688,17 +542,12 @@ async function handleToggleCapture(): Promise<void> {
       }
 
       const customApiKey = els.customApiKeyInput.value.trim();
-      const customTranslateApiKey = els.customTranslateApiKeyInput.value.trim();
       els.customBaseUrlInput.value = urlCheck.normalizedUrl;
-      els.customTranslateBaseUrlInput.value = normalizedTranslateUrl;
       await persistSettings({
         providerType,
         customBaseUrl: urlCheck.normalizedUrl,
         customModelId,
         customApiKey,
-        customTranslateBaseUrl: normalizedTranslateUrl,
-        customTranslateModelId,
-        customTranslateApiKey,
       });
     } else {
       const apiKey = els.apiKeyInput.value.trim();
@@ -875,13 +724,9 @@ async function handleTestCustomEndpoint(): Promise<void> {
   if (result.ok) {
     if (provider.getEndpointMode() === 'whisper-audio') {
       setKeyTestStatus('Whisper ASR ✓', 'ok');
-      const hasStage2 =
-        els.customTranslateBaseUrlInput.value.trim().length > 0 &&
-        els.customTranslateModelInput.value.trim().length > 0;
-      if (currentSettings.targetLang !== 'en' && !hasStage2) {
-        els.translateLlmDetails.open = true;
+      if (currentSettings.targetLang !== 'en') {
         showStatusBadge(
-          'Whisper ASR connected: configure Stage 2 · Translation LLM below (e.g. Ollama qwen3.5:9b) for ZH translation, or switch Target to EN.',
+          'Whisper ASR connected: shows live transcription for ZH. Switch Target to EN for Whisper translation, or use a multimodal audio LLM for ZH translation.',
         );
       } else {
         showStatusBadge(null);
@@ -898,136 +743,6 @@ async function handleTestCustomEndpoint(): Promise<void> {
   }
 
   els.testCustomBtn.disabled = false;
-}
-
-async function handleTestTranslateEndpoint(): Promise<void> {
-  const rawUrl = els.customTranslateBaseUrlInput.value.trim();
-  const urlCheck = validateEndpointBaseUrl(rawUrl);
-  if (!urlCheck.ok) {
-    setTranslateTestStatus('Invalid URL', 'err');
-    showError(`Translation LLM URL: ${urlCheck.error}`);
-    return;
-  }
-
-  els.testTranslateBtn.disabled = true;
-  setTranslateTestStatus('Requesting access...', 'muted');
-
-  const perm = await requestOriginPermission(urlCheck.normalizedUrl);
-  if (!perm.ok) {
-    setTranslateTestStatus('Permission denied', 'err');
-    showError(perm.error ?? 'Host permission denied.');
-    els.testTranslateBtn.disabled = false;
-    return;
-  }
-
-  const translateApiKey = els.customTranslateApiKeyInput.value.trim();
-  const translateModelId = els.customTranslateModelInput.value.trim();
-  els.customTranslateBaseUrlInput.value = urlCheck.normalizedUrl;
-  updateHttpTokenWarning(
-    urlCheck.normalizedUrl,
-    translateApiKey,
-    els.customTranslateHttpTokenWarning,
-  );
-  setTranslateTestStatus(
-    translateModelId ? 'Testing LLM...' : 'Testing...',
-    'muted',
-  );
-
-  await persistSettings({
-    customTranslateBaseUrl: urlCheck.normalizedUrl,
-    customTranslateApiKey: translateApiKey,
-    customTranslateModelId: translateModelId,
-  });
-
-  const provider = new OpenAICompatibleProvider({
-    baseUrl:
-      els.customBaseUrlInput.value.trim() || DEFAULT_SETTINGS.customBaseUrl,
-    modelId: els.customModelInput.value.trim(),
-    translateBaseUrl: urlCheck.normalizedUrl,
-    translateModelId,
-    translateApiKey,
-  });
-  const result = await provider.testTranslateConnection();
-
-  if (result.ok) {
-    setTranslateTestStatus('Ready ✓', 'ok');
-    showStatusBadge(null);
-    showError(null);
-  } else {
-    setTranslateTestStatus('Failed', 'err');
-    showError(result.error ?? 'Translation LLM test failed.');
-  }
-
-  els.testTranslateBtn.disabled = false;
-}
-
-async function handleRefreshTranslateModels(): Promise<void> {
-  const rawUrl = els.customTranslateBaseUrlInput.value.trim();
-  const urlCheck = validateEndpointBaseUrl(rawUrl);
-  if (!urlCheck.ok) {
-    setTranslateTestStatus('Invalid URL', 'err');
-    showError(`Translation LLM URL: ${urlCheck.error}`);
-    return;
-  }
-
-  els.refreshTranslateModelsBtn.disabled = true;
-  els.refreshTranslateModelsBtn.textContent = '...';
-  setTranslateTestStatus('Requesting access...', 'muted');
-
-  const perm = await requestOriginPermission(urlCheck.normalizedUrl);
-  if (!perm.ok) {
-    setTranslateTestStatus('Permission denied', 'err');
-    showError(perm.error ?? 'Host permission denied.');
-    els.refreshTranslateModelsBtn.disabled = false;
-    els.refreshTranslateModelsBtn.textContent = 'Refresh';
-    return;
-  }
-
-  const translateApiKey = els.customTranslateApiKeyInput.value.trim();
-  els.customTranslateBaseUrlInput.value = urlCheck.normalizedUrl;
-  setTranslateTestStatus('Fetching...', 'muted');
-
-  await persistSettings({
-    customTranslateBaseUrl: urlCheck.normalizedUrl,
-    customTranslateApiKey: translateApiKey,
-  });
-
-  try {
-    const provider = new OpenAICompatibleProvider({
-      baseUrl:
-        els.customBaseUrlInput.value.trim() || DEFAULT_SETTINGS.customBaseUrl,
-      modelId: els.customModelInput.value.trim(),
-      translateBaseUrl: urlCheck.normalizedUrl,
-      translateModelId: els.customTranslateModelInput.value.trim(),
-      translateApiKey,
-    });
-    const fetched: ModelInfo[] = await provider.listTranslateModels();
-
-    availableTranslateModels = fetched.map(m => ({
-      id: m.id,
-      label: m.displayName === m.id ? m.id : `${m.displayName} (${m.id})`,
-    }));
-
-    let selectedModel = els.customTranslateModelInput.value.trim();
-    if (!selectedModel && availableTranslateModels.length > 0) {
-      selectedModel = availableTranslateModels[0].id;
-      await persistSettings({customTranslateModelId: selectedModel});
-    }
-
-    renderTranslateModelOptions(selectedModel);
-    setTranslateTestStatus(`${fetched.length} loaded`, 'ok');
-    showError(null);
-  } catch (err) {
-    const msg =
-      err instanceof Error
-        ? err.message
-        : 'Failed to fetch translation models.';
-    setTranslateTestStatus('Fetch failed', 'err');
-    showError(msg);
-  } finally {
-    els.refreshTranslateModelsBtn.disabled = false;
-    els.refreshTranslateModelsBtn.textContent = 'Refresh';
-  }
 }
 
 async function handleRefreshCustomModels(): Promise<void> {
@@ -1227,82 +942,6 @@ function bindEvents(): void {
     void persistSettings({customApiKey: trimmed});
   });
 
-  els.customTranslateBaseUrlInput.addEventListener('input', () => {
-    updateHttpTokenWarning(
-      els.customTranslateBaseUrlInput.value,
-      els.customTranslateApiKeyInput.value,
-      els.customTranslateHttpTokenWarning,
-    );
-  });
-
-  els.customTranslateBaseUrlInput.addEventListener('change', () => {
-    if (currentSession.state === 'capturing') {
-      els.customTranslateBaseUrlInput.value =
-        currentSettings.customTranslateBaseUrl;
-      return;
-    }
-    const raw = els.customTranslateBaseUrlInput.value.trim();
-    const validated = raw ? validateEndpointBaseUrl(raw) : null;
-    const nextUrl = validated?.ok ? validated.normalizedUrl : raw;
-    els.customTranslateBaseUrlInput.value = nextUrl;
-    setTranslateTestStatus('');
-    updateHttpTokenWarning(
-      nextUrl,
-      els.customTranslateApiKeyInput.value,
-      els.customTranslateHttpTokenWarning,
-    );
-    void persistSettings({customTranslateBaseUrl: nextUrl});
-  });
-
-  els.testTranslateBtn.addEventListener('click', () => {
-    void handleTestTranslateEndpoint();
-  });
-
-  els.refreshTranslateModelsBtn.addEventListener('click', () => {
-    void handleRefreshTranslateModels();
-  });
-
-  els.customTranslateModelSelect.addEventListener('change', () => {
-    const val = els.customTranslateModelSelect.value;
-    if (val === CUSTOM_MODEL_VALUE) {
-      els.customTranslateModelInput.focus();
-      return;
-    }
-    els.customTranslateModelInput.value = val;
-    void persistSettings({customTranslateModelId: val});
-  });
-
-  els.customTranslateModelInput.addEventListener('change', () => {
-    const customTranslateModelId = els.customTranslateModelInput.value.trim();
-    renderTranslateModelOptions(customTranslateModelId);
-    void persistSettings({customTranslateModelId});
-  });
-
-  els.toggleTranslateKeyBtn.addEventListener('click', () => {
-    const isPassword = els.customTranslateApiKeyInput.type === 'password';
-    els.customTranslateApiKeyInput.type = isPassword ? 'text' : 'password';
-    els.toggleTranslateKeyBtn.textContent = isPassword ? 'Hide' : 'Show';
-  });
-
-  els.customTranslateApiKeyInput.addEventListener('input', () => {
-    updateHttpTokenWarning(
-      els.customTranslateBaseUrlInput.value,
-      els.customTranslateApiKeyInput.value,
-      els.customTranslateHttpTokenWarning,
-    );
-  });
-
-  els.customTranslateApiKeyInput.addEventListener('change', () => {
-    const trimmed = els.customTranslateApiKeyInput.value.trim();
-    setTranslateTestStatus('');
-    updateHttpTokenWarning(
-      els.customTranslateBaseUrlInput.value,
-      trimmed,
-      els.customTranslateHttpTokenWarning,
-    );
-    void persistSettings({customTranslateApiKey: trimmed});
-  });
-
   els.sourceLangSelect.addEventListener('change', () => {
     const sourceLang = els.sourceLangSelect.value as SourceLang;
     updateBrandSub(
@@ -1386,10 +1025,7 @@ function bindEvents(): void {
           active !== els.modelCustomInput &&
           active !== els.customBaseUrlInput &&
           active !== els.customModelInput &&
-          active !== els.customApiKeyInput &&
-          active !== els.customTranslateBaseUrlInput &&
-          active !== els.customTranslateModelInput &&
-          active !== els.customTranslateApiKeyInput
+          active !== els.customApiKeyInput
         ) {
           renderSettings(updated);
         }

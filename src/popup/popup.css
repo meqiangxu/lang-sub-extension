@@ -302,48 +302,6 @@ select:disabled {
   color: #cbd5e1;
 }
 
-.sub-panel {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  padding: 7px 9px;
-}
-
-.sub-panel-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #cbd5e1;
-  cursor: pointer;
-  list-style: none;
-}
-
-.sub-panel-summary::-webkit-details-marker {
-  display: none;
-}
-
-.sub-panel-summary::before {
-  content: '▸';
-  display: inline-block;
-  margin-right: 4px;
-  color: var(--accent);
-  transition: transform 140ms ease;
-}
-
-.sub-panel[open] > .sub-panel-summary::before {
-  transform: rotate(90deg);
-}
-
-.sub-panel-body {
-  margin-top: 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .secondary-btn,
 .icon-btn {
   flex-shrink: 0;

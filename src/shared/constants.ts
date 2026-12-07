@@ -26,15 +26,6 @@ export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<{
   {label: 'Mac mini LAN', baseUrl: 'http://macmini.local:8080/v1'},
 ];
 
-export const CUSTOM_TRANSLATE_ENDPOINT_PRESETS: ReadonlyArray<{
-  label: string;
-  baseUrl: string;
-}> = [
-  {label: 'Local Ollama', baseUrl: 'http://localhost:11434/v1'},
-  {label: 'Mac mini Ollama', baseUrl: 'http://macmini.local:11434/v1'},
-  {label: 'LM Studio', baseUrl: 'http://localhost:1234/v1'},
-];
-
 export const MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> = [
   {id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Default)'},
   {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash'},
@@ -108,9 +99,6 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   customBaseUrl: DEFAULT_CUSTOM_BASE_URL,
   customApiKey: '',
   customModelId: '',
-  customTranslateBaseUrl: '',
-  customTranslateApiKey: '',
-  customTranslateModelId: '',
   sourceLang: 'auto',
   targetLang: 'zh-CN',
   displayMode: 'bilingual',

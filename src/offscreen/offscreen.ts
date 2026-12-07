@@ -468,9 +468,6 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
         customBaseUrl: prevSettings.customBaseUrl,
         customApiKey: prevSettings.customApiKey,
         customModelId: prevSettings.customModelId,
-        customTranslateBaseUrl: prevSettings.customTranslateBaseUrl,
-        customTranslateApiKey: prevSettings.customTranslateApiKey,
-        customTranslateModelId: prevSettings.customTranslateModelId,
       };
     }
   }
