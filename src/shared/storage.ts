@@ -38,6 +38,13 @@ export function mergeSettings(
     typeof merged.modelId === 'string' && merged.modelId.trim().length > 0
       ? merged.modelId.trim()
       : DEFAULT_SETTINGS.modelId;
+  merged.openaiApiKey =
+    typeof merged.openaiApiKey === 'string' ? merged.openaiApiKey : '';
+  merged.openaiModelId =
+    typeof merged.openaiModelId === 'string' &&
+    merged.openaiModelId.trim().length > 0
+      ? merged.openaiModelId.trim()
+      : DEFAULT_SETTINGS.openaiModelId;
   merged.customBaseUrl =
     typeof merged.customBaseUrl === 'string'
       ? merged.customBaseUrl

@@ -465,6 +465,8 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
         providerType: prevSettings.providerType,
         apiKey: prevSettings.apiKey,
         modelId: prevSettings.modelId,
+        openaiApiKey: prevSettings.openaiApiKey,
+        openaiModelId: prevSettings.openaiModelId,
         customBaseUrl: prevSettings.customBaseUrl,
         customApiKey: prevSettings.customApiKey,
         customModelId: prevSettings.customModelId,

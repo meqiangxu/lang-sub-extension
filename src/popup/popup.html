@@ -37,6 +37,7 @@
           <span class="field-label">Provider</span>
           <select id="provider-type-select">
             <option value="gemini">Gemini API (Cloud · BYOK)</option>
+            <option value="openai">OpenAI / ChatGPT API (Cloud · BYOK)</option>
             <option value="openai-compatible">Local / Known Host (OpenAI-compatible)</option>
           </select>
         </label>
@@ -77,6 +78,50 @@
               placeholder="gemini-3-flash-preview"
             />
           </label>
+        </div>
+
+        <div id="openai-provider-fields" class="provider-fields hidden">
+          <label class="field">
+            <span class="field-label">OpenAI API Key (stored locally)</span>
+            <div class="input-row">
+              <input
+                id="openai-api-key-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="sk-..."
+              />
+              <button id="toggle-openai-key-btn" class="icon-btn" type="button" title="Show/hide API Key">
+                Show
+              </button>
+              <button id="test-openai-key-btn" class="secondary-btn" type="button">Test</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Model Preset</span>
+            <div class="input-row">
+              <select id="openai-model-select"></select>
+              <button id="refresh-openai-models-btn" class="secondary-btn" type="button">Refresh</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Custom Model ID</span>
+            <input
+              id="openai-model-custom-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="gpt-audio-mini"
+            />
+          </label>
+
+          <p class="field-hint">
+            Uses OpenAI Chat Completions audio models (e.g., <code>gpt-audio-mini</code>,
+            <code>gpt-audio</code>, <code>gpt-4o-mini-audio-preview</code>) with
+            <code>input_audio</code> WAV chunks.
+          </p>
         </div>
 
         <div id="custom-provider-fields" class="provider-fields hidden">

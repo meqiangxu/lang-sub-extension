@@ -3,6 +3,7 @@ import {validateEndpointBaseUrl} from '../shared/endpoint-url';
 import type {ExtensionSettings} from '../shared/types';
 import {GeminiProvider} from './gemini-provider';
 import {OpenAICompatibleProvider} from './openai-compatible-provider';
+import {OpenAIProvider} from './openai-provider';
 import type {TranslatorProvider} from './translator-provider';
 
 export interface ProviderFactoryOptions {
@@ -24,6 +25,22 @@ export function validateProviderSettings(
         ok: false,
         error:
           'Please enter or select a Model ID for your local / known-host endpoint.',
+      };
+    }
+    return {ok: true};
+  }
+
+  if (providerType === 'openai') {
+    if (!settings.openaiApiKey.trim()) {
+      return {
+        ok: false,
+        error: 'Please enter your OpenAI API Key before starting.',
+      };
+    }
+    if (!settings.openaiModelId.trim()) {
+      return {
+        ok: false,
+        error: 'Please enter or select an OpenAI Model ID.',
       };
     }
     return {ok: true};
@@ -56,6 +73,15 @@ export function createTranslatorProvider(
     });
   }
 
+  if (providerType === 'openai') {
+    return new OpenAIProvider({
+      apiKey: settings.openaiApiKey,
+      modelId: settings.openaiModelId,
+      timeoutMs,
+      fetchFn,
+    });
+  }
+
   return new GeminiProvider({
     apiKey: settings.apiKey,
     modelId: settings.modelId,
@@ -68,6 +94,8 @@ const PROVIDER_SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
   'providerType',
   'apiKey',
   'modelId',
+  'openaiApiKey',
+  'openaiModelId',
   'customBaseUrl',
   'customApiKey',
   'customModelId',
@@ -134,6 +162,17 @@ export function applyLiveProviderUpdate(
     currentProvider.updateConfig({
       apiKey: partial.apiKey,
       modelId: partial.modelId,
+    });
+    return {provider: currentProvider, changed: true};
+  }
+
+  if (
+    currentProvider instanceof OpenAIProvider &&
+    (partial.openaiApiKey !== undefined || partial.openaiModelId !== undefined)
+  ) {
+    currentProvider.updateConfig({
+      apiKey: partial.openaiApiKey,
+      modelId: partial.openaiModelId,
     });
     return {provider: currentProvider, changed: true};
   }

@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GeminiProvider} from '../src/core/gemini-provider';
 import {OpenAICompatibleProvider} from '../src/core/openai-compatible-provider';
+import {OpenAIProvider} from '../src/core/openai-provider';
 import {
   applyLiveProviderUpdate,
   createTranslatorProvider,
@@ -121,6 +122,7 @@ describe('chrome.permissions origin helpers', () => {
 describe('provider settings normalization & factory', () => {
   it('normalizes providerType and sanitizes corrupted stored settings', () => {
     expect(normalizeProviderType('gemini')).toBe('gemini');
+    expect(normalizeProviderType('openai')).toBe('openai');
     expect(normalizeProviderType('openai-compatible')).toBe(
       'openai-compatible',
     );
@@ -130,9 +132,13 @@ describe('provider settings normalization & factory', () => {
     const merged = mergeSettings(DEFAULT_SETTINGS, {
       providerType: 'bad-provider',
       apiKey: 'gem-key',
+      openaiApiKey: 'sk-test',
+      openaiModelId: '  gpt-audio  ',
     } as unknown as Partial<ExtensionSettings>);
     expect(merged.providerType).toBe('gemini');
     expect(merged.apiKey).toBe('gem-key');
+    expect(merged.openaiApiKey).toBe('sk-test');
+    expect(merged.openaiModelId).toBe('gpt-audio');
     expect(merged.customBaseUrl).toBe(DEFAULT_SETTINGS.customBaseUrl);
   });
 
@@ -147,6 +153,24 @@ describe('provider settings normalization & factory', () => {
     expect(validateProviderSettings(geminiSettings)).toEqual({ok: true});
     expect(createTranslatorProvider(geminiSettings)).toBeInstanceOf(
       GeminiProvider,
+    );
+
+    const openaiMissingKey: ExtensionSettings = {
+      ...DEFAULT_SETTINGS,
+      providerType: 'openai',
+      openaiApiKey: '',
+    };
+    expect(validateProviderSettings(openaiMissingKey).ok).toBe(false);
+
+    const openaiValid: ExtensionSettings = {
+      ...DEFAULT_SETTINGS,
+      providerType: 'openai',
+      openaiApiKey: 'sk-test-key',
+      openaiModelId: 'gpt-audio-mini',
+    };
+    expect(validateProviderSettings(openaiValid)).toEqual({ok: true});
+    expect(createTranslatorProvider(openaiValid)).toBeInstanceOf(
+      OpenAIProvider,
     );
 
     const customMissingModel: ExtensionSettings = {
@@ -238,5 +262,53 @@ describe('provider settings normalization & factory', () => {
     );
     expect(inPlaceRes.changed).toBe(true);
     expect(inPlaceRes.provider).toBe(validSwitchRes.provider);
+
+    // Switching to OpenAI without an API key must fail validation and keep previous provider
+    const invalidOpenaiSwitch = applyLiveProviderUpdate(
+      validSwitchRes.provider,
+      'openai-compatible',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: '',
+      },
+      {providerType: 'openai'},
+    );
+    expect(invalidOpenaiSwitch.changed).toBe(false);
+    expect(invalidOpenaiSwitch.error).toContain('OpenAI API Key');
+    expect(invalidOpenaiSwitch.provider).toBe(validSwitchRes.provider);
+
+    // Valid live switch to OpenAI creates OpenAIProvider and supports in-place config update
+    const validOpenaiSwitch = applyLiveProviderUpdate(
+      validSwitchRes.provider,
+      'openai-compatible',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio-mini',
+      },
+      {
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio-mini',
+      },
+    );
+    expect(validOpenaiSwitch.changed).toBe(true);
+    expect(validOpenaiSwitch.provider).toBeInstanceOf(OpenAIProvider);
+
+    const openaiInPlace = applyLiveProviderUpdate(
+      validOpenaiSwitch.provider,
+      'openai',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio',
+      },
+      {openaiModelId: 'gpt-audio'},
+    );
+    expect(openaiInPlace.changed).toBe(true);
+    expect(openaiInPlace.provider).toBe(validOpenaiSwitch.provider);
   });
 });

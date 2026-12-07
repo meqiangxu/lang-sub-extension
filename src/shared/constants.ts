@@ -10,10 +10,12 @@ import type {
 
 export const DEFAULT_PROVIDER_TYPE: ProviderType = 'gemini';
 export const DEFAULT_MODEL_ID = 'gemini-3-flash-preview';
+export const DEFAULT_OPENAI_MODEL_ID = 'gpt-audio-mini';
 export const DEFAULT_CUSTOM_BASE_URL = 'http://localhost:8080/v1';
 
 export const PROVIDER_TYPES: ReadonlyArray<ProviderType> = [
   'gemini',
+  'openai',
   'openai-compatible',
 ];
 
@@ -32,6 +34,14 @@ export const MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> = [
   {id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite'},
   {id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash'},
 ];
+
+export const OPENAI_MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> =
+  [
+    {id: 'gpt-audio-mini', label: 'GPT Audio Mini (Default)'},
+    {id: 'gpt-audio', label: 'GPT Audio'},
+    {id: 'gpt-4o-mini-audio-preview', label: 'GPT-4o Mini Audio Preview'},
+    {id: 'gpt-4o-audio-preview', label: 'GPT-4o Audio Preview'},
+  ];
 
 export const SOURCE_LANG_ORDER: ReadonlyArray<SourceLang> = [
   'auto',
@@ -96,6 +106,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   providerType: DEFAULT_PROVIDER_TYPE,
   apiKey: '',
   modelId: DEFAULT_MODEL_ID,
+  openaiApiKey: '',
+  openaiModelId: DEFAULT_OPENAI_MODEL_ID,
   customBaseUrl: DEFAULT_CUSTOM_BASE_URL,
   customApiKey: '',
   customModelId: '',
@@ -155,6 +167,7 @@ export const AUDIO_CONFIG = {
 
 export const API_CONFIG = {
   GEMINI_API_BASE: 'https://generativelanguage.googleapis.com/v1beta',
+  OPENAI_API_BASE: 'https://api.openai.com/v1',
   MAX_CONTEXT_ITEMS: 4,
   MAX_CONCURRENCY: 2,
   REQUEST_TIMEOUT_MS: 12000,
@@ -172,13 +185,46 @@ export const OVERLAY_CONFIG = {
   FONT_STEP: 2,
 } as const;
 
-export const PRICING_USD_PER_MILLION = {
+export interface TokenPricingRates {
+  readonly AUDIO_INPUT: number;
+  readonly TEXT_INPUT: number;
+  readonly TEXT_OUTPUT: number;
+}
+
+export const PRICING_USD_PER_MILLION: TokenPricingRates = {
   AUDIO_INPUT: 3.0,
   TEXT_INPUT: 0.75,
   TEXT_OUTPUT: 4.5,
 } as const;
 
+export const OPENAI_MODEL_PRICING_USD_PER_MILLION: Record<
+  string,
+  TokenPricingRates
+> = {
+  'gpt-audio-mini': {
+    AUDIO_INPUT: 10.0,
+    TEXT_INPUT: 0.6,
+    TEXT_OUTPUT: 2.4,
+  },
+  'gpt-audio': {
+    AUDIO_INPUT: 32.0,
+    TEXT_INPUT: 2.5,
+    TEXT_OUTPUT: 10.0,
+  },
+  'gpt-4o-mini-audio-preview': {
+    AUDIO_INPUT: 10.0,
+    TEXT_INPUT: 0.15,
+    TEXT_OUTPUT: 0.6,
+  },
+  'gpt-4o-audio-preview': {
+    AUDIO_INPUT: 40.0,
+    TEXT_INPUT: 2.5,
+    TEXT_OUTPUT: 10.0,
+  },
+};
+
 export const AUDIO_TOKENS_PER_SECOND = 32;
+export const OPENAI_AUDIO_TOKENS_PER_SECOND = 10;
 export const MONTHLY_BUDGET_REFERENCE_USD = 10.0;
 
 export const STORAGE_KEYS = {
@@ -224,19 +270,47 @@ export function createIdleSessionState(): SessionState {
   };
 }
 
-export function estimateCostUsd(params: {
-  audioInputTokens: number;
-  textInputTokens: number;
-  candidatesTokens: number;
-}): number {
+export function estimateCostUsd(
+  params: {
+    audioInputTokens: number;
+    textInputTokens: number;
+    candidatesTokens: number;
+  },
+  rates: TokenPricingRates = PRICING_USD_PER_MILLION,
+): number {
   const audioCost =
-    (Math.max(0, params.audioInputTokens) / 1_000_000) *
-    PRICING_USD_PER_MILLION.AUDIO_INPUT;
+    (Math.max(0, params.audioInputTokens) / 1_000_000) * rates.AUDIO_INPUT;
   const textInCost =
-    (Math.max(0, params.textInputTokens) / 1_000_000) *
-    PRICING_USD_PER_MILLION.TEXT_INPUT;
+    (Math.max(0, params.textInputTokens) / 1_000_000) * rates.TEXT_INPUT;
   const textOutCost =
-    (Math.max(0, params.candidatesTokens) / 1_000_000) *
-    PRICING_USD_PER_MILLION.TEXT_OUTPUT;
+    (Math.max(0, params.candidatesTokens) / 1_000_000) * rates.TEXT_OUTPUT;
   return audioCost + textInCost + textOutCost;
+}
+
+export function getOpenAIPricingRates(modelId: string): TokenPricingRates {
+  const normalized = modelId.trim().toLowerCase();
+  if (normalized.startsWith('gpt-4o-mini-audio')) {
+    return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-4o-mini-audio-preview'];
+  }
+  if (normalized.startsWith('gpt-4o-audio')) {
+    return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-4o-audio-preview'];
+  }
+  if (normalized.startsWith('gpt-audio-mini')) {
+    return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio-mini'];
+  }
+  if (normalized.startsWith('gpt-audio')) {
+    return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio'];
+  }
+  return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio-mini'];
+}
+
+export function estimateOpenAICostUsd(
+  modelId: string,
+  params: {
+    audioInputTokens: number;
+    textInputTokens: number;
+    candidatesTokens: number;
+  },
+): number {
+  return estimateCostUsd(params, getOpenAIPricingRates(modelId));
 }
