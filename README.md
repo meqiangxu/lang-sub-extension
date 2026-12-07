@@ -76,6 +76,48 @@ npm run build
 
 ---
 
+## Self-Hosted / Known-Host Model Requirements
+
+When using the **Local / Known Host (OpenAI-compatible)** provider (e.g., on `localhost` or a home Mac mini over LAN / Tailscale), your server and model should meet the following contract:
+
+### 1. Network, URL & Auth
+- **Base URL**: Must be a valid `http://` or `https://` URL without query parameters, fragments, or embedded credentials (e.g., `http://localhost:8080/v1`, `http://macmini.local:8080/v1`, or `https://<host>.<tailnet>.ts.net/v1`).
+- **Reachable bind address**: For remote/LAN/Tailscale hosts, bind your server to `0.0.0.0` (not `127.0.0.1`).
+- **Permissions**: Chrome prompts on demand for single-origin access (`optional_host_permissions`) when you click **Test**, **Refresh**, or **Start Live Subtitles**. If you upgraded an unpacked extension, click **Reload (↻)** in `chrome://extensions` so Chrome loads the updated `manifest.json`.
+- **Optional Bearer Token**: If configured, sent via `Authorization: Bearer <token>`. Use HTTPS (e.g., `tailscale serve`) when sending a token to a non-localhost host.
+
+### 2. Supported API Modes
+
+The extension fetches `GET <baseUrl>/models` (accepting OpenAI `{data: [{id}]}` or Ollama `{models: [{model}]}`) and **always prefers Mode A** first, automatically falling back to **Mode B** only if `/chat/completions` is not implemented (`404`/`405`/`501`).
+
+- **Mode A (Recommended — full multi-language translation): `POST <baseUrl>/chat/completions`**
+  - Must accept `messages[].content` containing `{type: "text", text: "..."}` and `{type: "input_audio", input_audio: {data: "<base64>", format: "wav"}}` (16kHz mono PCM WAV).
+  - Must return a JSON object matching the system prompt:
+    ```json
+    {
+      "is_speech": true,
+      "source_text": "Original transcript",
+      "translated_text": "Translated subtitle",
+      "detected_lang": "ja"
+    }
+    ```
+    (`detected_lang` is required as an ISO 639-1 code when Source Language is `auto`; return `is_speech: false` with empty strings when there is no speech. If your server rejects `response_format: {type: "json_object"}`, the extension retries without it and caches the fallback.)
+  - **Recommended deployments**:
+    - **Native multimodal audio LLM**: e.g., Qwen2.5-Omni or Gemma 3n served via vLLM, `llama.cpp`, or MLX.
+    - **Unified Whisper + LLM gateway (recommended for Apple Silicon / Mac mini)**: A single `/v1/chat/completions` endpoint that transcribes `input_audio` with `mlx-whisper` (e.g., `whisper-large-v3-turbo`) and forwards the transcript to a local text LLM (e.g., Ollama `qwen3.5:9b`) for high-quality ZH/EN subtitle translation.
+  - _Note_: Text-only Ollama/LM Studio endpoints do **not** accept `input_audio` directly and require an audio-capable server or unified gateway.
+
+- **Mode B (Fallback — Whisper-only ASR servers): `POST <baseUrl>/audio/transcriptions`**
+  - Sends `multipart/form-data` (`file` WAV, `model`, `response_format=verbose_json` with automatic `json` fallback, `temperature=0`, and optional `language`).
+  - When Target Language is **English (`EN`)**, also calls `POST <baseUrl>/audio/translations` for bilingual output. When Target Language is **Simplified Chinese (`ZH`)**, displays live original-language transcription only (Whisper does not natively translate into Chinese).
+
+### 3. Latency, Thinking Models & Silence Handling
+- **Latency budget**: Request timeout is **12s**, max concurrency is **2**, and queued chunks older than **10s** are dropped to keep subtitles real-time. Aim for **≤ 2–3s per 2–6.5s audio chunk**.
+- **Disable thinking/reasoning**: For reasoning-capable models (e.g., Qwen3 / Qwen3.5), disable thinking on the server (e.g., `think: false` for native Ollama or `reasoning_effort: "none"` on OpenAI-compatible endpoints) to avoid multi-second latency spikes.
+- **Background music / silence**: The extension filters silence via RMS VAD, but loud music or SFX can still trigger chunks. Configure your model/gateway to return `is_speech: false` on non-speech (for Whisper, disable `condition_on_previous_text` and filter high `no_speech_prob` segments).
+
+---
+
 ## Cost Reference (Gemini Flash Paid Tier)
 
 - Audio input: ~\$3.00 / 1M tokens (~\$0.005 / min at ~32 tokens/sec)
@@ -91,7 +133,7 @@ lang-sub-extension/
 ├── public/icons/                 # Extension PNG icons (16, 48, 128)
 ├── src/
 │   ├── shared/                   # Types, constants, RuntimeMessage contracts, storage helpers
-│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, GeminiProvider
+│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, TranslatorProviders (Gemini & OpenAI-compatible)
 │   ├── background/               # MV3 Service Worker lifecycle & message routing
 │   ├── offscreen/                # tabCapture loopback, AudioWorklet, API queue
 │   ├── content/                  # Idempotent content script & Shadow DOM overlay
