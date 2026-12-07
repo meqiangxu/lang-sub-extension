@@ -523,9 +523,50 @@ describe('openai-compatible-provider', () => {
     expect(unreachableRes.error).not.toContain('CORS');
   });
 
-  it('uses Whisper /audio/transcriptions + /audio/translations for Whisper models and normalizes language names', async () => {
+  it('prefers /chat/completions even for Whisper-named models when server supports it', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                is_speech: true,
+                source_text: 'おはようございます',
+                translated_text: '早上好',
+              }),
+            },
+          },
+        ],
+      }),
+    );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://100.69.180.62:8000/v1',
+      modelId: 'mlx-community/whisper-large-v3-turbo',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'ja',
+      targetLang: 'zh-CN',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://100.69.180.62:8000/v1/chat/completions',
+    );
+    expect(provider.getEndpointMode()).toBe('chat-completions');
+    expect(result.sourceText).toBe('おはようございます');
+    expect(result.translatedText).toBe('早上好');
+  });
+
+  it('falls back to Whisper /audio/transcriptions + /audio/translations when /chat/completions returns 404', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
       .mockResolvedValueOnce(
         jsonResponse({
           task: 'transcribe',
@@ -554,15 +595,18 @@ describe('openai-compatible-provider', () => {
       targetLang: 'en',
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://100.69.180.62:8000/v1/audio/transcriptions',
+      'http://100.69.180.62:8000/v1/chat/completions',
     );
     expect(fetchMock.mock.calls[1][0]).toBe(
+      'http://100.69.180.62:8000/v1/audio/transcriptions',
+    );
+    expect(fetchMock.mock.calls[2][0]).toBe(
       'http://100.69.180.62:8000/v1/audio/translations',
     );
 
-    const transcribeBody = fetchMock.mock.calls[0][1]?.body as FormData;
+    const transcribeBody = fetchMock.mock.calls[1][1]?.body as FormData;
     expect(transcribeBody).toBeInstanceOf(FormData);
     expect(transcribeBody.get('model')).toBe(
       'mlx-community/whisper-large-v3-turbo',
@@ -641,6 +685,7 @@ describe('openai-compatible-provider', () => {
   it('suppresses Whisper no-speech hallucinations and falls back from verbose_json to json', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
       .mockResolvedValueOnce(
         jsonResponse({detail: 'verbose_json response_format unsupported'}, 422),
       )
@@ -667,9 +712,9 @@ describe('openai-compatible-provider', () => {
     });
     expect(first.isSpeech).toBe(true);
     expect(first.sourceText).toBe('Hello world');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(
-      (fetchMock.mock.calls[1][1]?.body as FormData).get('response_format'),
+      (fetchMock.mock.calls[2][1]?.body as FormData).get('response_format'),
     ).toBe('json');
 
     const second = await provider.translateAudio({

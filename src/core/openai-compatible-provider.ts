@@ -138,10 +138,6 @@ function isVerboseJsonError(message: string): boolean {
   return /\b(response_format|verbose_json)\b/i.test(message);
 }
 
-function isWhisperModelName(modelId: string): boolean {
-  return /whisper/i.test(modelId);
-}
-
 function isEndpointMissingError(err: ProviderError): boolean {
   return (
     (err.status === 404 || err.status === 405 || err.status === 501) &&
@@ -376,37 +372,9 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
       );
     }
 
-    // Auto-detect protocol on first call for this (baseUrl, modelId) pair
-    if (isWhisperModelName(currentModel)) {
-      try {
-        const whisperRes = await this.executeWhisperAudio(
-          request,
-          normalizedUrl,
-          hostLabel,
-          currentModel,
-          cacheKey,
-          startedAt,
-          probeOnly,
-        );
-        this.resolvedEndpointModes.set(cacheKey, 'whisper-audio');
-        return whisperRes;
-      } catch (err) {
-        if (err instanceof ProviderError && isEndpointMissingError(err)) {
-          const chatRes = await this.executeChatCompletionWithFallback(
-            request,
-            normalizedUrl,
-            hostLabel,
-            currentModel,
-            cacheKey,
-            startedAt,
-          );
-          this.resolvedEndpointModes.set(cacheKey, 'chat-completions');
-          return chatRes;
-        }
-        throw err;
-      }
-    }
-
+    // Always prefer /chat/completions (supports full audio-to-subtitle translation into any
+    // target language, including unified servers exposing Whisper model names). Fall back to
+    // Whisper /audio/transcriptions only when /chat/completions is not implemented (404/405/501).
     try {
       const chatRes = await this.executeChatCompletionWithFallback(
         request,
