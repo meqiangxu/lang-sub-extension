@@ -1,13 +1,30 @@
 import type {
   ExtensionSettings,
   MonthlyUsage,
+  ProviderType,
   SessionState,
   SessionUsage,
   SourceLang,
   TargetLang,
 } from './types';
 
+export const DEFAULT_PROVIDER_TYPE: ProviderType = 'gemini';
 export const DEFAULT_MODEL_ID = 'gemini-3-flash-preview';
+export const DEFAULT_CUSTOM_BASE_URL = 'http://localhost:8080/v1';
+
+export const PROVIDER_TYPES: ReadonlyArray<ProviderType> = [
+  'gemini',
+  'openai-compatible',
+];
+
+export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<{
+  label: string;
+  baseUrl: string;
+}> = [
+  {label: 'llama.cpp / MLX', baseUrl: 'http://localhost:8080/v1'},
+  {label: 'vLLM', baseUrl: 'http://localhost:8000/v1'},
+  {label: 'Mac mini LAN', baseUrl: 'http://macmini.local:8080/v1'},
+];
 
 export const MODEL_PRESETS: ReadonlyArray<{id: string; label: string}> = [
   {id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Default)'},
@@ -76,8 +93,12 @@ export const TARGET_LANG_CONFIG: Record<
 };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
+  providerType: DEFAULT_PROVIDER_TYPE,
   apiKey: '',
   modelId: DEFAULT_MODEL_ID,
+  customBaseUrl: DEFAULT_CUSTOM_BASE_URL,
+  customApiKey: '',
+  customModelId: '',
   sourceLang: 'auto',
   targetLang: 'zh-CN',
   displayMode: 'bilingual',
@@ -91,6 +112,18 @@ function hasOwnKey(obj: object, key: unknown): boolean {
   return (
     typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key)
   );
+}
+
+/** Returns a supported ProviderType, falling back to the default for unknown values. */
+export function normalizeProviderType(value: unknown): ProviderType {
+  if (typeof value === 'string') {
+    for (const candidate of PROVIDER_TYPES) {
+      if (candidate === value) {
+        return candidate;
+      }
+    }
+  }
+  return DEFAULT_SETTINGS.providerType;
 }
 
 /** Returns a supported SourceLang, falling back to the default for unknown values. */
@@ -128,6 +161,7 @@ export const API_CONFIG = {
   STALE_CHUNK_MS: 10000,
   BACKOFF_BASE_MS: 2000,
   BACKOFF_MAX_MS: 8000,
+  MAX_CONSECUTIVE_BAD_REQUESTS: 3,
 } as const;
 
 export const OVERLAY_CONFIG = {

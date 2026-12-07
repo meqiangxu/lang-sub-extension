@@ -1,14 +1,21 @@
 import {GeminiProvider, type ModelInfo} from '../core/gemini-provider';
+import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
 import {
   createEmptyUsage,
+  CUSTOM_ENDPOINT_PRESETS,
   DEFAULT_SETTINGS,
   MODEL_PRESETS,
   MONTHLY_BUDGET_REFERENCE_USD,
+  normalizeProviderType,
   SOURCE_LANG_CONFIG,
   SOURCE_LANG_ORDER,
   STORAGE_KEYS,
   TARGET_LANG_CONFIG,
 } from '../shared/constants';
+import {
+  requestOriginPermission,
+  validateEndpointBaseUrl,
+} from '../shared/endpoint-url';
 import type {
   ActionResponse,
   RuntimeMessage,
@@ -23,6 +30,7 @@ import type {
   DisplayMode,
   ExtensionSettings,
   MonthlyUsage,
+  ProviderType,
   SessionState,
   SessionUsage,
   SourceLang,
@@ -39,6 +47,15 @@ const els = {
   ) as HTMLButtonElement,
   errorBanner: document.getElementById('error-banner') as HTMLDivElement,
   badgeBanner: document.getElementById('badge-banner') as HTMLDivElement,
+  providerTypeSelect: document.getElementById(
+    'provider-type-select',
+  ) as HTMLSelectElement,
+  geminiProviderFields: document.getElementById(
+    'gemini-provider-fields',
+  ) as HTMLDivElement,
+  customProviderFields: document.getElementById(
+    'custom-provider-fields',
+  ) as HTMLDivElement,
   apiKeyInput: document.getElementById('api-key-input') as HTMLInputElement,
   toggleKeyBtn: document.getElementById('toggle-key-btn') as HTMLButtonElement,
   testKeyBtn: document.getElementById('test-key-btn') as HTMLButtonElement,
@@ -50,6 +67,33 @@ const els = {
   modelCustomInput: document.getElementById(
     'model-custom-input',
   ) as HTMLInputElement,
+  customBaseUrlInput: document.getElementById(
+    'custom-base-url-input',
+  ) as HTMLInputElement,
+  testCustomBtn: document.getElementById(
+    'test-custom-btn',
+  ) as HTMLButtonElement,
+  customUrlPresets: document.getElementById(
+    'custom-url-presets',
+  ) as HTMLDivElement,
+  customModelSelect: document.getElementById(
+    'custom-model-select',
+  ) as HTMLSelectElement,
+  refreshCustomModelsBtn: document.getElementById(
+    'refresh-custom-models-btn',
+  ) as HTMLButtonElement,
+  customModelInput: document.getElementById(
+    'custom-model-input',
+  ) as HTMLInputElement,
+  customApiKeyInput: document.getElementById(
+    'custom-api-key-input',
+  ) as HTMLInputElement,
+  customHttpTokenWarning: document.getElementById(
+    'custom-http-token-warning',
+  ) as HTMLParagraphElement,
+  toggleCustomKeyBtn: document.getElementById(
+    'toggle-custom-key-btn',
+  ) as HTMLButtonElement,
   sourceLangSelect: document.getElementById(
     'source-lang-select',
   ) as HTMLSelectElement,
@@ -96,6 +140,7 @@ let currentSession: SessionState = {
   usage: createEmptyUsage(),
 };
 let availableModels: Array<{id: string; label: string}> = [...MODEL_PRESETS];
+let availableCustomModels: Array<{id: string; label: string}> = [];
 let isBusy = false;
 
 function formatDuration(seconds: number): string {
@@ -150,6 +195,65 @@ function setKeyTestStatus(
   els.keyTestStatus.className = `inline-status ${variant}`;
 }
 
+function updateHttpTokenWarning(baseUrl: string, apiKey: string): void {
+  const hasToken = apiKey.trim().length > 0;
+  const validated = validateEndpointBaseUrl(baseUrl);
+  const showWarning =
+    hasToken &&
+    validated.ok &&
+    validated.normalizedUrl.startsWith('http://') &&
+    !validated.isLocalhost;
+  els.customHttpTokenWarning.classList.toggle('hidden', !showWarning);
+}
+
+function updateCaptureLockedControls(isCapturing: boolean): void {
+  const lockTitle = isCapturing
+    ? 'Stop live subtitles to change provider or endpoint'
+    : '';
+  els.providerTypeSelect.disabled = isCapturing;
+  els.providerTypeSelect.title = lockTitle;
+  els.customBaseUrlInput.disabled = isCapturing;
+  els.customBaseUrlInput.title = lockTitle;
+  for (const child of Array.from(els.customUrlPresets.children)) {
+    if (child instanceof HTMLButtonElement) {
+      child.disabled = isCapturing;
+    }
+  }
+}
+
+function renderCustomUrlPresetChips(): void {
+  if (els.customUrlPresets.childElementCount > 0) return;
+  for (const preset of CUSTOM_ENDPOINT_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-chip';
+    btn.textContent = preset.label;
+    btn.title = preset.baseUrl;
+    btn.disabled = currentSession.state === 'capturing';
+    btn.addEventListener('click', () => {
+      if (currentSession.state === 'capturing') return;
+      els.customBaseUrlInput.value = preset.baseUrl;
+      setKeyTestStatus('');
+      updateHttpTokenWarning(preset.baseUrl, els.customApiKeyInput.value);
+      updateBrandSub(
+        currentSettings.providerType,
+        preset.baseUrl,
+        currentSettings.sourceLang,
+        currentSettings.targetLang,
+      );
+      void persistSettings({customBaseUrl: preset.baseUrl});
+    });
+    els.customUrlPresets.appendChild(btn);
+  }
+}
+
+function renderProviderVisibility(providerType: ProviderType): void {
+  const isCustom = providerType === 'openai-compatible';
+  els.providerTypeSelect.value = providerType;
+  els.geminiProviderFields.classList.toggle('hidden', isCustom);
+  els.customProviderFields.classList.toggle('hidden', !isCustom);
+}
+
 function renderModelOptions(selectedModelId: string): void {
   els.modelSelect.innerHTML = '';
 
@@ -176,6 +280,35 @@ function renderModelOptions(selectedModelId: string): void {
   els.modelCustomInput.value = selectedModelId;
 }
 
+function renderCustomModelOptions(selectedModelId: string): void {
+  els.customModelSelect.innerHTML = '';
+
+  const seen = new Set<string>();
+  for (const model of availableCustomModels) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    const opt = document.createElement('option');
+    opt.value = model.id;
+    opt.textContent = model.label;
+    els.customModelSelect.appendChild(opt);
+  }
+
+  const customOpt = document.createElement('option');
+  customOpt.value = CUSTOM_MODEL_VALUE;
+  customOpt.textContent =
+    seen.size > 0
+      ? 'Manual model ID...'
+      : 'Click Refresh or enter Model ID below';
+  els.customModelSelect.appendChild(customOpt);
+
+  if (selectedModelId && seen.has(selectedModelId)) {
+    els.customModelSelect.value = selectedModelId;
+  } else {
+    els.customModelSelect.value = CUSTOM_MODEL_VALUE;
+  }
+  els.customModelInput.value = selectedModelId;
+}
+
 function renderSourceLangOptions(selectedSourceLang: SourceLang): void {
   if (els.sourceLangSelect.options.length === 0) {
     for (const lang of SOURCE_LANG_ORDER) {
@@ -190,23 +323,53 @@ function renderSourceLangOptions(selectedSourceLang: SourceLang): void {
     : DEFAULT_SETTINGS.sourceLang;
 }
 
-function updateBrandSub(sourceLang: SourceLang, targetLang: TargetLang): void {
+function updateBrandSub(
+  providerType: ProviderType,
+  customBaseUrl: string,
+  sourceLang: SourceLang,
+  targetLang: TargetLang,
+): void {
   const srcName =
     SOURCE_LANG_CONFIG[sourceLang]?.name ??
     SOURCE_LANG_CONFIG[DEFAULT_SETTINGS.sourceLang].name;
   const tgtTag =
     TARGET_LANG_CONFIG[targetLang]?.tag ??
     TARGET_LANG_CONFIG[DEFAULT_SETTINGS.targetLang].tag;
-  els.brandSub.textContent = `Gemini BYOK · ${srcName} → ${tgtTag}`;
+
+  let providerLabel = 'Gemini BYOK';
+  if (providerType === 'openai-compatible') {
+    const validated = validateEndpointBaseUrl(customBaseUrl);
+    if (validated.ok) {
+      providerLabel = validated.isLocalhost ? 'Local' : validated.hostLabel;
+    } else {
+      providerLabel = 'Local / Host';
+    }
+  }
+
+  els.brandSub.textContent = `${providerLabel} · ${srcName} → ${tgtTag}`;
 }
 
 function renderSettings(settings: ExtensionSettings): void {
   currentSettings = {...settings, overlayPos: {...settings.overlayPos}};
+  renderCustomUrlPresetChips();
+  renderProviderVisibility(settings.providerType);
+
   els.apiKeyInput.value = settings.apiKey;
   renderModelOptions(settings.modelId);
+
+  els.customBaseUrlInput.value = settings.customBaseUrl;
+  els.customApiKeyInput.value = settings.customApiKey;
+  updateHttpTokenWarning(settings.customBaseUrl, settings.customApiKey);
+  renderCustomModelOptions(settings.customModelId);
+
   renderSourceLangOptions(settings.sourceLang);
   els.targetLangSelect.value = settings.targetLang;
-  updateBrandSub(settings.sourceLang, settings.targetLang);
+  updateBrandSub(
+    settings.providerType,
+    settings.customBaseUrl,
+    settings.sourceLang,
+    settings.targetLang,
+  );
   els.displayModeSelect.value = settings.displayMode;
 
   els.fontSizeRange.value = String(settings.fontSize);
@@ -217,11 +380,20 @@ function renderSettings(settings: ExtensionSettings): void {
 
   els.vadThresholdRange.value = String(settings.vadThreshold);
   els.vadThresholdVal.textContent = settings.vadThreshold.toFixed(3);
+
+  renderSessionUsage(currentSession.usage);
 }
 
 function renderSessionUsage(usage: SessionUsage): void {
   els.sessionAudioVal.textContent = formatDuration(usage.audioSecondsSent);
-  els.sessionCostVal.textContent = formatUsd(usage.estimatedCostUsd);
+  if (
+    currentSettings.providerType === 'openai-compatible' &&
+    usage.estimatedCostUsd === 0
+  ) {
+    els.sessionCostVal.textContent = '$0.00 (Self-hosted)';
+  } else {
+    els.sessionCostVal.textContent = formatUsd(usage.estimatedCostUsd);
+  }
   els.sessionReqVal.textContent = String(usage.requestCount);
   els.sessionTokensVal.textContent = formatTokens(
     usage.promptTokens + usage.candidatesTokens,
@@ -253,6 +425,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-capturing');
     els.toggleCaptureBtn.textContent = 'Stop Live Subtitles';
     els.toggleCaptureBtn.classList.add('capturing');
+    updateCaptureLockedControls(true);
     showError(null);
     showStatusBadge(session.statusBadge);
   } else if (session.state === 'error') {
@@ -260,6 +433,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-error');
     els.toggleCaptureBtn.textContent = 'Start Live Subtitles';
     els.toggleCaptureBtn.classList.remove('capturing');
+    updateCaptureLockedControls(false);
     showError(session.errorMessage ?? 'Capture stopped with an error.');
     showStatusBadge(null);
   } else {
@@ -267,6 +441,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-idle');
     els.toggleCaptureBtn.textContent = 'Start Live Subtitles';
     els.toggleCaptureBtn.classList.remove('capturing');
+    updateCaptureLockedControls(false);
     showStatusBadge(null);
   }
 }
@@ -337,17 +512,56 @@ async function handleToggleCapture(): Promise<void> {
       return;
     }
 
-    const apiKey = els.apiKeyInput.value.trim();
-    const modelId =
-      els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
-    if (!apiKey) {
-      showError('Please enter your Gemini API Key first.');
-      els.apiKeyInput.focus();
-      return;
-    }
+    const providerType = normalizeProviderType(els.providerTypeSelect.value);
 
-    // Ensure latest API key and model ID are persisted before starting
-    await persistSettings({apiKey, modelId});
+    if (providerType === 'openai-compatible') {
+      const rawBaseUrl = els.customBaseUrlInput.value.trim();
+      const urlCheck = validateEndpointBaseUrl(rawBaseUrl);
+      if (!urlCheck.ok) {
+        showError(urlCheck.error);
+        els.customBaseUrlInput.focus();
+        return;
+      }
+
+      const customModelId = els.customModelInput.value.trim();
+      if (!customModelId) {
+        showError(
+          'Please enter or select a Model ID for your local / known-host endpoint.',
+        );
+        els.customModelInput.focus();
+        return;
+      }
+
+      // Request single-origin host permission directly from the user click gesture
+      const perm = await requestOriginPermission(urlCheck.normalizedUrl);
+      if (!perm.ok) {
+        showError(
+          perm.error ?? 'Host permission is required for this endpoint.',
+        );
+        return;
+      }
+
+      const customApiKey = els.customApiKeyInput.value.trim();
+      els.customBaseUrlInput.value = urlCheck.normalizedUrl;
+      await persistSettings({
+        providerType,
+        customBaseUrl: urlCheck.normalizedUrl,
+        customModelId,
+        customApiKey,
+      });
+    } else {
+      const apiKey = els.apiKeyInput.value.trim();
+      const modelId =
+        els.modelCustomInput.value.trim() || DEFAULT_SETTINGS.modelId;
+      if (!apiKey) {
+        showError('Please enter your Gemini API Key first.');
+        els.apiKeyInput.focus();
+        return;
+      }
+
+      // Ensure latest API key and model ID are persisted before starting
+      await persistSettings({providerType, apiKey, modelId});
+    }
 
     const [activeTab] = await chrome.tabs.query({
       active: true,
@@ -403,7 +617,7 @@ async function handleTestKey(): Promise<void> {
 
   els.testKeyBtn.disabled = true;
   setKeyTestStatus('Testing...', 'muted');
-  await persistSettings({apiKey, modelId});
+  await persistSettings({providerType: 'gemini', apiKey, modelId});
 
   const provider = new GeminiProvider({apiKey, modelId});
   const result = await provider.testConnection();
@@ -429,7 +643,7 @@ async function handleRefreshModels(): Promise<void> {
   els.refreshModelsBtn.disabled = true;
   els.refreshModelsBtn.textContent = '...';
   setKeyTestStatus('Fetching models...', 'muted');
-  await persistSettings({apiKey});
+  await persistSettings({providerType: 'gemini', apiKey});
 
   try {
     const provider = new GeminiProvider({
@@ -467,9 +681,158 @@ async function handleRefreshModels(): Promise<void> {
   }
 }
 
+async function handleTestCustomEndpoint(): Promise<void> {
+  const rawBaseUrl = els.customBaseUrlInput.value.trim();
+  const urlCheck = validateEndpointBaseUrl(rawBaseUrl);
+  if (!urlCheck.ok) {
+    setKeyTestStatus('Invalid URL', 'err');
+    showError(urlCheck.error);
+    return;
+  }
+
+  els.testCustomBtn.disabled = true;
+  setKeyTestStatus('Requesting access...', 'muted');
+
+  const perm = await requestOriginPermission(urlCheck.normalizedUrl);
+  if (!perm.ok) {
+    setKeyTestStatus('Permission denied', 'err');
+    showError(perm.error ?? 'Host permission denied.');
+    els.testCustomBtn.disabled = false;
+    return;
+  }
+
+  const customApiKey = els.customApiKeyInput.value.trim();
+  const customModelId = els.customModelInput.value.trim();
+  els.customBaseUrlInput.value = urlCheck.normalizedUrl;
+  updateHttpTokenWarning(urlCheck.normalizedUrl, customApiKey);
+  setKeyTestStatus(customModelId ? 'Testing audio...' : 'Testing...', 'muted');
+
+  await persistSettings({
+    providerType: 'openai-compatible',
+    customBaseUrl: urlCheck.normalizedUrl,
+    customApiKey,
+    customModelId,
+  });
+
+  const provider = new OpenAICompatibleProvider({
+    baseUrl: urlCheck.normalizedUrl,
+    modelId: customModelId,
+    apiKey: customApiKey,
+  });
+  const result = await provider.testConnection();
+
+  if (result.ok) {
+    if (provider.getEndpointMode() === 'whisper-audio') {
+      setKeyTestStatus('Whisper ASR ✓', 'ok');
+      if (currentSettings.targetLang !== 'en') {
+        showStatusBadge(
+          'Whisper ASR connected: shows live transcription for ZH. Switch Target to EN for Whisper translation, or use a multimodal audio LLM for ZH translation.',
+        );
+      } else {
+        showStatusBadge(null);
+      }
+    } else {
+      setKeyTestStatus('Connected ✓', 'ok');
+      showStatusBadge(null);
+    }
+    showError(null);
+  } else {
+    setKeyTestStatus('Failed', 'err');
+    showStatusBadge(null);
+    showError(result.error ?? 'Connection test failed.');
+  }
+
+  els.testCustomBtn.disabled = false;
+}
+
+async function handleRefreshCustomModels(): Promise<void> {
+  const rawBaseUrl = els.customBaseUrlInput.value.trim();
+  const urlCheck = validateEndpointBaseUrl(rawBaseUrl);
+  if (!urlCheck.ok) {
+    setKeyTestStatus('Invalid URL', 'err');
+    showError(urlCheck.error);
+    return;
+  }
+
+  els.refreshCustomModelsBtn.disabled = true;
+  els.refreshCustomModelsBtn.textContent = '...';
+  setKeyTestStatus('Requesting access...', 'muted');
+
+  const perm = await requestOriginPermission(urlCheck.normalizedUrl);
+  if (!perm.ok) {
+    setKeyTestStatus('Permission denied', 'err');
+    showError(perm.error ?? 'Host permission denied.');
+    els.refreshCustomModelsBtn.disabled = false;
+    els.refreshCustomModelsBtn.textContent = 'Refresh';
+    return;
+  }
+
+  const customApiKey = els.customApiKeyInput.value.trim();
+  els.customBaseUrlInput.value = urlCheck.normalizedUrl;
+  setKeyTestStatus('Fetching models...', 'muted');
+
+  await persistSettings({
+    providerType: 'openai-compatible',
+    customBaseUrl: urlCheck.normalizedUrl,
+    customApiKey,
+  });
+
+  try {
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: urlCheck.normalizedUrl,
+      modelId: els.customModelInput.value.trim(),
+      apiKey: customApiKey,
+    });
+    const fetched: ModelInfo[] = await provider.listModels();
+
+    availableCustomModels = fetched.map(m => ({
+      id: m.id,
+      label: m.displayName === m.id ? m.id : `${m.displayName} (${m.id})`,
+    }));
+
+    let selectedModel = els.customModelInput.value.trim();
+    if (!selectedModel && availableCustomModels.length > 0) {
+      selectedModel = availableCustomModels[0].id;
+      await persistSettings({customModelId: selectedModel});
+    }
+
+    renderCustomModelOptions(selectedModel);
+    setKeyTestStatus(`${fetched.length} models loaded`, 'ok');
+    showError(null);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Failed to fetch models from host.';
+    setKeyTestStatus('Fetch failed', 'err');
+    showError(msg);
+  } finally {
+    els.refreshCustomModelsBtn.disabled = false;
+    els.refreshCustomModelsBtn.textContent = 'Refresh';
+  }
+}
+
 function bindEvents(): void {
   els.toggleCaptureBtn.addEventListener('click', () => {
     void handleToggleCapture();
+  });
+
+  els.providerTypeSelect.addEventListener('change', () => {
+    if (currentSession.state === 'capturing') {
+      els.providerTypeSelect.value = currentSettings.providerType;
+      return;
+    }
+    const providerType = normalizeProviderType(els.providerTypeSelect.value);
+    setKeyTestStatus('');
+    showError(null);
+    renderProviderVisibility(providerType);
+    updateBrandSub(
+      providerType,
+      els.customBaseUrlInput.value.trim(),
+      currentSettings.sourceLang,
+      currentSettings.targetLang,
+    );
+    void persistSettings({providerType}).then(() => {
+      renderSessionUsage(currentSession.usage);
+    });
   });
 
   els.toggleKeyBtn.addEventListener('click', () => {
@@ -508,15 +871,96 @@ function bindEvents(): void {
     void persistSettings({modelId});
   });
 
+  els.customBaseUrlInput.addEventListener('input', () => {
+    updateHttpTokenWarning(
+      els.customBaseUrlInput.value,
+      els.customApiKeyInput.value,
+    );
+  });
+
+  els.customBaseUrlInput.addEventListener('change', () => {
+    if (currentSession.state === 'capturing') {
+      els.customBaseUrlInput.value = currentSettings.customBaseUrl;
+      return;
+    }
+    const raw = els.customBaseUrlInput.value.trim();
+    const validated = validateEndpointBaseUrl(raw);
+    const nextUrl = validated.ok ? validated.normalizedUrl : raw;
+    els.customBaseUrlInput.value = nextUrl;
+    setKeyTestStatus('');
+    updateHttpTokenWarning(nextUrl, els.customApiKeyInput.value);
+    updateBrandSub(
+      currentSettings.providerType,
+      nextUrl,
+      currentSettings.sourceLang,
+      currentSettings.targetLang,
+    );
+    void persistSettings({customBaseUrl: nextUrl});
+  });
+
+  els.testCustomBtn.addEventListener('click', () => {
+    void handleTestCustomEndpoint();
+  });
+
+  els.refreshCustomModelsBtn.addEventListener('click', () => {
+    void handleRefreshCustomModels();
+  });
+
+  els.customModelSelect.addEventListener('change', () => {
+    const val = els.customModelSelect.value;
+    if (val === CUSTOM_MODEL_VALUE) {
+      els.customModelInput.focus();
+      return;
+    }
+    els.customModelInput.value = val;
+    void persistSettings({customModelId: val});
+  });
+
+  els.customModelInput.addEventListener('change', () => {
+    const customModelId = els.customModelInput.value.trim();
+    renderCustomModelOptions(customModelId);
+    void persistSettings({customModelId});
+  });
+
+  els.toggleCustomKeyBtn.addEventListener('click', () => {
+    const isPassword = els.customApiKeyInput.type === 'password';
+    els.customApiKeyInput.type = isPassword ? 'text' : 'password';
+    els.toggleCustomKeyBtn.textContent = isPassword ? 'Hide' : 'Show';
+  });
+
+  els.customApiKeyInput.addEventListener('input', () => {
+    updateHttpTokenWarning(
+      els.customBaseUrlInput.value,
+      els.customApiKeyInput.value,
+    );
+  });
+
+  els.customApiKeyInput.addEventListener('change', () => {
+    const trimmed = els.customApiKeyInput.value.trim();
+    setKeyTestStatus('');
+    updateHttpTokenWarning(els.customBaseUrlInput.value, trimmed);
+    void persistSettings({customApiKey: trimmed});
+  });
+
   els.sourceLangSelect.addEventListener('change', () => {
     const sourceLang = els.sourceLangSelect.value as SourceLang;
-    updateBrandSub(sourceLang, currentSettings.targetLang);
+    updateBrandSub(
+      currentSettings.providerType,
+      currentSettings.customBaseUrl,
+      sourceLang,
+      currentSettings.targetLang,
+    );
     void persistSettings({sourceLang});
   });
 
   els.targetLangSelect.addEventListener('change', () => {
     const targetLang = els.targetLangSelect.value as TargetLang;
-    updateBrandSub(currentSettings.sourceLang, targetLang);
+    updateBrandSub(
+      currentSettings.providerType,
+      currentSettings.customBaseUrl,
+      currentSettings.sourceLang,
+      targetLang,
+    );
     void persistSettings({targetLang});
   });
 
@@ -575,9 +1019,13 @@ function bindEvents(): void {
     if (changes[STORAGE_KEYS.SETTINGS]) {
       void loadSettings().then(updated => {
         // Avoid stomping actively focused text inputs
+        const active = document.activeElement;
         if (
-          document.activeElement !== els.apiKeyInput &&
-          document.activeElement !== els.modelCustomInput
+          active !== els.apiKeyInput &&
+          active !== els.modelCustomInput &&
+          active !== els.customBaseUrlInput &&
+          active !== els.customModelInput &&
+          active !== els.customApiKeyInput
         ) {
           renderSettings(updated);
         }

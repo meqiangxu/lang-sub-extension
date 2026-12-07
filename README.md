@@ -5,9 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
 
-A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK — Bring Your Own Key)**.
+A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK)** or a **locally deployed / known-host OpenAI-compatible model** (e.g., running on `localhost` or a home Mac mini over LAN / Tailscale).
 
-No backend server required. Your Gemini API Key stays strictly in local browser storage (`chrome.storage.local`).
+No cloud proxy server required. Your API keys and endpoint settings stay strictly in local browser storage (`chrome.storage.local`).
 
 ---
 
@@ -15,10 +15,10 @@ No backend server required. Your Gemini API Key stays strictly in local browser 
 
 - **One-Click Tab Audio Capture**: Captures live audio from YouTube, Niconico, Bilibili, TVer, Abema, or any standard HTML5 video tab while looping audio straight back to your speakers (zero muting, zero echo).
 - **Zero-Drop Audio Pipeline**: `AudioWorklet` linear downsampling to 16kHz mono PCM + stateful RMS VAD (300ms pre-roll, 550ms hangover, 600ms transient click rejection, 6.5s low-energy hard-cut with 200ms overlap) + pure-JS WAV encoder.
-- **Structured Gemini Translation**: Uses `x-goog-api-key` header auth, JSON Schema structured output, sliding 4-turn text-only context for continuity, concurrency control (`maxConcurrency = 2`), out-of-order protection, and automatic `thinkingConfig` fallback across models.
+- **Structured Gemini & Self-Hosted Translation**: Supports both **Gemini Cloud API** (`x-goog-api-key` header auth, JSON Schema structured output, automatic `thinkingConfig` fallback) and **Local / Known-Host OpenAI-Compatible Endpoints** — automatically supporting both multimodal audio LLMs (`POST /chat/completions` with `input_audio`) and Whisper ASR servers (`POST /audio/transcriptions` & `/audio/translations`, e.g., MLX Whisper / `whisper.cpp`), with `GET /models` discovery, optional Bearer token, and `$0.00` self-hosted cost tracking.
 - **Fullscreen-Ready Shadow DOM Overlay**: Style-isolated floating pill with bilingual / translation-only modes, drag-to-reposition, hover controls (`A-` / `A+` / mode / hide), 8s silence auto-fade, `Alt+S` toggle, and automatic `fullscreenchange` re-parenting.
-- **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget.
-- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand instead of requesting `<all_urls>`.
+- **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget (showing `$0.00 (Self-hosted)` for local/known-host endpoints).
+- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only for your configured local or known host) instead of requesting `<all_urls>`.
 
 ---
 
@@ -45,7 +45,7 @@ See [tech_spec.md](tech_spec.md) for the full architecture and design specificat
 
 - **Node.js** 20+ (22 LTS recommended)
 - **Google Chrome** Desktop
-- A **Google AI Studio Gemini API Key**
+- Either a **Google AI Studio Gemini API Key** _or_ a **local / LAN OpenAI-compatible audio-capable model server** supporting `input_audio` on `/chat/completions` (e.g., `llama.cpp`, MLX, or vLLM running Qwen2.5-Omni / Gemma 3n on `localhost` or a home Mac mini)
 
 ### Build & Load Unpacked
 
@@ -66,13 +66,55 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a video tab, click the **Live Video Subtitles** toolbar icon, paste your Gemini API Key, click **Test**, choose your Source & Target languages (or leave Source on **Auto-detect**), and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key) or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 
 - **`Alt+S`** (`Option+S` on macOS): Toggle subtitle visibility without stopping capture.
 - **Drag overlay**: Reposition subtitles anywhere on screen (saved automatically).
 - **Hover overlay**: Quick `A-` / `A+` font size, bilingual/translation-only toggle, and hide button.
+
+---
+
+## Self-Hosted / Known-Host Model Requirements
+
+When using the **Local / Known Host (OpenAI-compatible)** provider (e.g., on `localhost` or a home Mac mini over LAN / Tailscale), your server and model should meet the following contract:
+
+### 1. Network, URL & Auth
+- **Base URL**: Must be a valid `http://` or `https://` URL without query parameters, fragments, or embedded credentials (e.g., `http://localhost:8080/v1`, `http://macmini.local:8080/v1`, or `https://<host>.<tailnet>.ts.net/v1`).
+- **Reachable bind address**: For remote/LAN/Tailscale hosts, bind your server to `0.0.0.0` (not `127.0.0.1`).
+- **Permissions**: Chrome prompts on demand for single-origin access (`optional_host_permissions`) when you click **Test**, **Refresh**, or **Start Live Subtitles**. If you upgraded an unpacked extension, click **Reload (↻)** in `chrome://extensions` so Chrome loads the updated `manifest.json`.
+- **Optional Bearer Token**: If configured, sent via `Authorization: Bearer <token>`. Use HTTPS (e.g., `tailscale serve`) when sending a token to a non-localhost host.
+
+### 2. Supported API Modes
+
+The extension fetches `GET <baseUrl>/models` (accepting OpenAI `{data: [{id}]}` or Ollama `{models: [{model}]}`) and **always prefers Mode A** first, automatically falling back to **Mode B** only if `/chat/completions` is not implemented (`404`/`405`/`501`).
+
+- **Mode A (Recommended — full multi-language translation): `POST <baseUrl>/chat/completions`**
+  - Must accept `messages[].content` containing `{type: "text", text: "..."}` and `{type: "input_audio", input_audio: {data: "<base64>", format: "wav"}}` (16kHz mono PCM WAV).
+  - Must return a JSON object matching the system prompt:
+    ```json
+    {
+      "is_speech": true,
+      "source_text": "Original transcript",
+      "translated_text": "Translated subtitle",
+      "detected_lang": "ja"
+    }
+    ```
+    (`detected_lang` is required as an ISO 639-1 code when Source Language is `auto`; return `is_speech: false` with empty strings when there is no speech. If your server rejects `response_format: {type: "json_object"}`, the extension retries without it and caches the fallback.)
+  - **Recommended deployments**:
+    - **Native multimodal audio LLM**: e.g., Qwen2.5-Omni or Gemma 3n served via vLLM, `llama.cpp`, or MLX.
+    - **Unified Whisper + LLM gateway (recommended for Apple Silicon / Mac mini)**: A single `/v1/chat/completions` endpoint that transcribes `input_audio` with `mlx-whisper` (e.g., `whisper-large-v3-turbo`) and forwards the transcript to a local text LLM (e.g., Ollama `qwen3.5:9b`) for high-quality ZH/EN subtitle translation.
+  - _Note_: Text-only Ollama/LM Studio endpoints do **not** accept `input_audio` directly and require an audio-capable server or unified gateway.
+
+- **Mode B (Fallback — Whisper-only ASR servers): `POST <baseUrl>/audio/transcriptions`**
+  - Sends `multipart/form-data` (`file` WAV, `model`, `response_format=verbose_json` with automatic `json` fallback, `temperature=0`, and optional `language`).
+  - When Target Language is **English (`EN`)**, also calls `POST <baseUrl>/audio/translations` for bilingual output. When Target Language is **Simplified Chinese (`ZH`)**, displays live original-language transcription only (Whisper does not natively translate into Chinese).
+
+### 3. Latency, Thinking Models & Silence Handling
+- **Latency budget**: Request timeout is **12s**, max concurrency is **2**, and queued chunks older than **10s** are dropped to keep subtitles real-time. Aim for **≤ 2–3s per 2–6.5s audio chunk**.
+- **Disable thinking/reasoning**: For reasoning-capable models (e.g., Qwen3 / Qwen3.5), disable thinking on the server (e.g., `think: false` for native Ollama or `reasoning_effort: "none"` on OpenAI-compatible endpoints) to avoid multi-second latency spikes.
+- **Background music / silence**: The extension filters silence via RMS VAD, but loud music or SFX can still trigger chunks. Configure your model/gateway to return `is_speech: false` on non-speech (for Whisper, disable `condition_on_previous_text` and filter high `no_speech_prob` segments).
 
 ---
 
@@ -91,7 +133,7 @@ lang-sub-extension/
 ├── public/icons/                 # Extension PNG icons (16, 48, 128)
 ├── src/
 │   ├── shared/                   # Types, constants, RuntimeMessage contracts, storage helpers
-│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, GeminiProvider
+│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, TranslatorProviders (Gemini & OpenAI-compatible)
 │   ├── background/               # MV3 Service Worker lifecycle & message routing
 │   ├── offscreen/                # tabCapture loopback, AudioWorklet, API queue
 │   ├── content/                  # Idempotent content script & Shadow DOM overlay

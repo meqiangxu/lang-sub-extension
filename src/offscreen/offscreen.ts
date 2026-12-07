@@ -1,5 +1,12 @@
 import {ContextBuffer} from '../core/context-buffer';
-import {GeminiProvider, ProviderError} from '../core/gemini-provider';
+import {
+  applyLiveProviderUpdate,
+  createTranslatorProvider,
+} from '../core/provider-factory';
+import {
+  ProviderError,
+  type TranslatorProvider,
+} from '../core/translator-provider';
 import {type AudioChunk, VadChunker} from '../core/vad-chunker';
 import {encodeWavBase64} from '../core/wav-encoder';
 import {API_CONFIG, AUDIO_CONFIG, createEmptyUsage} from '../shared/constants';
@@ -28,7 +35,7 @@ let workletNode: AudioWorkletNode | null = null;
 
 let vadChunker: VadChunker | null = null;
 let contextBuffer = new ContextBuffer(API_CONFIG.MAX_CONTEXT_ITEMS);
-let provider: GeminiProvider | null = null;
+let provider: TranslatorProvider | null = null;
 
 let nextSeq = 0;
 let lastRenderedSeq = 0;
@@ -38,6 +45,7 @@ let inFlightCount = 0;
 const activeControllers = new Set<AbortController>();
 
 let backoffStep = 0;
+let consecutiveBadRequests = 0;
 let rateLimitUntil = 0;
 let backoffTimer: ReturnType<typeof setTimeout> | null = null;
 let currentStatusBadge: string | undefined;
@@ -78,6 +86,7 @@ async function cleanupResources(): Promise<void> {
   pendingQueue = [];
   inFlightCount = 0;
   backoffStep = 0;
+  consecutiveBadRequests = 0;
   rateLimitUntil = 0;
   currentStatusBadge = undefined;
 
@@ -210,8 +219,9 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
     if (!isCapturing) return;
 
-    // Reset rate-limit backoff upon successful response
+    // Reset rate-limit backoff and bad-request streak upon successful response
     backoffStep = 0;
+    consecutiveBadRequests = 0;
     const hadBadge = currentStatusBadge !== undefined;
     currentStatusBadge = undefined;
 
@@ -261,7 +271,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         await cleanupResources();
         activeTabId = failedTabId;
         broadcastStatus('error', {
-          errorMessage: 'Invalid API Key or Permission Denied',
+          errorMessage: err.message || 'Invalid API Key or Permission Denied',
         });
         activeTabId = null;
         return;
@@ -278,6 +288,24 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         currentStatusBadge = 'Rate limited, retrying...';
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
         return;
+      }
+
+      if (err.code === 'BAD_REQUEST') {
+        consecutiveBadRequests += 1;
+        if (consecutiveBadRequests >= API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS) {
+          const failedTabId = activeTabId;
+          await cleanupResources();
+          activeTabId = failedTabId;
+          broadcastStatus('error', {
+            errorMessage:
+              err.message ||
+              'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
+          });
+          activeTabId = null;
+          return;
+        }
+        currentStatusBadge = err.message.slice(0, 96);
+        broadcastStatus('capturing', {statusBadge: currentStatusBadge});
       }
 
       // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
@@ -352,9 +380,7 @@ async function startCapture(
       sampleRate: AUDIO_CONFIG.TARGET_SAMPLE_RATE,
       rmsThreshold: settings.vadThreshold,
     });
-    provider = new GeminiProvider({
-      apiKey: settings.apiKey,
-      modelId: settings.modelId,
+    provider = createTranslatorProvider(settings, {
       timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
     });
     isCapturing = true;
@@ -403,13 +429,15 @@ async function stopCapture(): Promise<ActionResponse> {
 
 function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (!currentSettings) return;
-  const prevSourceLang = currentSettings.sourceLang;
-  const prevTargetLang = currentSettings.targetLang;
-  currentSettings = {
-    ...currentSettings,
+  const prevSettings = currentSettings;
+  const prevProviderType = prevSettings.providerType;
+  const prevSourceLang = prevSettings.sourceLang;
+  const prevTargetLang = prevSettings.targetLang;
+  let nextSettings: ExtensionSettings = {
+    ...prevSettings,
     ...partial,
     overlayPos: {
-      ...currentSettings.overlayPos,
+      ...prevSettings.overlayPos,
       ...(partial.overlayPos ?? {}),
     },
   };
@@ -417,15 +445,33 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (typeof partial.vadThreshold === 'number' && vadChunker) {
     vadChunker.setThreshold(partial.vadThreshold);
   }
-  if (
-    provider &&
-    (partial.apiKey !== undefined || partial.modelId !== undefined)
-  ) {
-    provider.updateConfig({
-      apiKey: partial.apiKey,
-      modelId: partial.modelId,
-    });
+  if (provider) {
+    const result = applyLiveProviderUpdate(
+      provider,
+      prevProviderType,
+      nextSettings,
+      partial,
+      {timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS},
+    );
+    if (result.changed) {
+      provider = result.provider;
+      consecutiveBadRequests = 0;
+    } else if (result.error) {
+      console.warn(
+        `[Lang Sub] Ignored invalid live provider update: ${result.error}`,
+      );
+      nextSettings = {
+        ...nextSettings,
+        providerType: prevSettings.providerType,
+        apiKey: prevSettings.apiKey,
+        modelId: prevSettings.modelId,
+        customBaseUrl: prevSettings.customBaseUrl,
+        customApiKey: prevSettings.customApiKey,
+        customModelId: prevSettings.customModelId,
+      };
+    }
   }
+  currentSettings = nextSettings;
   if (
     currentSettings.sourceLang !== prevSourceLang ||
     currentSettings.targetLang !== prevTargetLang

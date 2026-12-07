@@ -29,45 +29,118 @@
 
       <section class="card">
         <div class="section-head">
-          <h2>Gemini API &amp; Model</h2>
+          <h2>Model Provider</h2>
           <span id="key-test-status" class="inline-status"></span>
         </div>
 
         <label class="field">
-          <span class="field-label">Gemini API Key (stored locally)</span>
-          <div class="input-row">
+          <span class="field-label">Provider</span>
+          <select id="provider-type-select">
+            <option value="gemini">Gemini API (Cloud · BYOK)</option>
+            <option value="openai-compatible">Local / Known Host (OpenAI-compatible)</option>
+          </select>
+        </label>
+
+        <div id="gemini-provider-fields" class="provider-fields">
+          <label class="field">
+            <span class="field-label">Gemini API Key (stored locally)</span>
+            <div class="input-row">
+              <input
+                id="api-key-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="AIza..."
+              />
+              <button id="toggle-key-btn" class="icon-btn" type="button" title="Show/hide API Key">
+                Show
+              </button>
+              <button id="test-key-btn" class="secondary-btn" type="button">Test</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Model Preset</span>
+            <div class="input-row">
+              <select id="model-select"></select>
+              <button id="refresh-models-btn" class="secondary-btn" type="button">Refresh</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Custom Model ID</span>
             <input
-              id="api-key-input"
-              type="password"
+              id="model-custom-input"
+              type="text"
               autocomplete="off"
               spellcheck="false"
-              placeholder="AIza..."
+              placeholder="gemini-3-flash-preview"
             />
-            <button id="toggle-key-btn" class="icon-btn" type="button" title="Show/hide API Key">
-              Show
-            </button>
-            <button id="test-key-btn" class="secondary-btn" type="button">Test</button>
-          </div>
-        </label>
+          </label>
+        </div>
 
-        <label class="field">
-          <span class="field-label">Model Preset</span>
-          <div class="input-row">
-            <select id="model-select"></select>
-            <button id="refresh-models-btn" class="secondary-btn" type="button">Refresh</button>
-          </div>
-        </label>
+        <div id="custom-provider-fields" class="provider-fields hidden">
+          <label class="field">
+            <span class="field-label">Endpoint Base URL</span>
+            <div class="input-row">
+              <input
+                id="custom-base-url-input"
+                type="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="http://localhost:8080/v1"
+              />
+              <button id="test-custom-btn" class="secondary-btn" type="button">Test</button>
+            </div>
+            <div id="custom-url-presets" class="preset-chips"></div>
+          </label>
 
-        <label class="field">
-          <span class="field-label">Custom Model ID</span>
-          <input
-            id="model-custom-input"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="gemini-3-flash-preview"
-          />
-        </label>
+          <label class="field">
+            <span class="field-label">Available Models</span>
+            <div class="input-row">
+              <select id="custom-model-select"></select>
+              <button id="refresh-custom-models-btn" class="secondary-btn" type="button">Refresh</button>
+            </div>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Model ID</span>
+            <input
+              id="custom-model-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="e.g. qwen2.5-omni-7b or gemma-3n"
+            />
+          </label>
+
+          <label class="field">
+            <span class="field-label">API Key / Bearer Token (optional, stored locally)</span>
+            <div class="input-row">
+              <input
+                id="custom-api-key-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Optional token"
+              />
+              <button id="toggle-custom-key-btn" class="icon-btn" type="button" title="Show/hide Token">
+                Show
+              </button>
+            </div>
+            <p id="custom-http-token-warning" class="field-warning hidden" role="status">
+              Warning: Bearer token will be sent unencrypted over plain HTTP to a non-localhost host. Use HTTPS (e.g., Tailscale HTTPS) when possible.
+            </p>
+          </label>
+
+          <p class="field-hint">
+            Supports <strong>audio-capable multimodal LLMs</strong>
+            (<code>/chat/completions</code> with <code>input_audio</code>) and
+            <strong>Whisper ASR servers</strong> (<code>/audio/transcriptions</code> &amp;
+            <code>/audio/translations</code>, e.g., MLX Whisper / <code>whisper.cpp</code>).
+            Chrome requests host access only for this origin on demand.
+          </p>
+        </div>
       </section>
 
       <section class="card">

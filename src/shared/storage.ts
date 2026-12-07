@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   getCurrentMonthKey,
   LEGACY_STORAGE_KEYS,
+  normalizeProviderType,
   normalizeSourceLang,
   normalizeTargetLang,
   STORAGE_KEYS,
@@ -30,7 +31,21 @@ export function mergeSettings(
         },
       }
     : {...base, overlayPos: {...base.overlayPos}};
-  // Guard against unsupported/corrupted language codes in storage
+  // Guard against unsupported/corrupted enum or string values in storage
+  merged.providerType = normalizeProviderType(merged.providerType);
+  merged.apiKey = typeof merged.apiKey === 'string' ? merged.apiKey : '';
+  merged.modelId =
+    typeof merged.modelId === 'string' && merged.modelId.trim().length > 0
+      ? merged.modelId.trim()
+      : DEFAULT_SETTINGS.modelId;
+  merged.customBaseUrl =
+    typeof merged.customBaseUrl === 'string'
+      ? merged.customBaseUrl
+      : DEFAULT_SETTINGS.customBaseUrl;
+  merged.customApiKey =
+    typeof merged.customApiKey === 'string' ? merged.customApiKey : '';
+  merged.customModelId =
+    typeof merged.customModelId === 'string' ? merged.customModelId : '';
   merged.sourceLang = normalizeSourceLang(merged.sourceLang);
   merged.targetLang = normalizeTargetLang(merged.targetLang);
   return merged;

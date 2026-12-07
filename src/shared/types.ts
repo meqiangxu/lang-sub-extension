@@ -1,3 +1,4 @@
+export type ProviderType = 'gemini' | 'openai-compatible';
 export type SourceLang = 'auto' | 'ja' | 'ko' | 'es' | 'fr' | 'de';
 export type TargetLang = 'zh-CN' | 'en';
 export type DisplayMode = 'bilingual' | 'translation-only';
@@ -9,8 +10,12 @@ export interface OverlayPosition {
 }
 
 export interface ExtensionSettings {
+  providerType: ProviderType;
   apiKey: string;
   modelId: string;
+  customBaseUrl: string;
+  customApiKey: string;
+  customModelId: string;
   sourceLang: SourceLang;
   targetLang: TargetLang;
   displayMode: DisplayMode;

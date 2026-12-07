@@ -1,4 +1,13 @@
+import {
+  hasProviderSettingChanges,
+  omitProviderSettings,
+  validateProviderSettings,
+} from '../core/provider-factory';
 import {createEmptyUsage, createIdleSessionState} from '../shared/constants';
+import {
+  hasOriginPermission,
+  validateEndpointBaseUrl,
+} from '../shared/endpoint-url';
 import type {
   ActionResponse,
   RuntimeMessage,
@@ -124,11 +133,26 @@ async function handleStartCapture(
 ): Promise<ActionResponse> {
   return enqueueStateTask(async () => {
     const settings = await loadSettings();
-    if (!settings.apiKey.trim()) {
+    const validation = validateProviderSettings(settings);
+    if (!validation.ok) {
       return {
         ok: false,
-        error: 'Please enter your Gemini API Key before starting.',
+        error: validation.error,
       };
+    }
+
+    if (settings.providerType === 'openai-compatible') {
+      const permitted = await hasOriginPermission(settings.customBaseUrl);
+      if (!permitted) {
+        const urlCheck = validateEndpointBaseUrl(settings.customBaseUrl);
+        const originLabel = urlCheck.ok
+          ? urlCheck.originPattern
+          : settings.customBaseUrl;
+        return {
+          ok: false,
+          error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
+        };
+      }
     }
 
     const existing = await loadSessionState();
@@ -256,11 +280,27 @@ async function handleSettingsUpdated(
     const session = await loadSessionState();
 
     if (session.state === 'capturing') {
-      if (await hasOffscreenDocument()) {
+      let offscreenPartial: Partial<ExtensionSettings> = partial;
+      if (hasProviderSettingChanges(partial)) {
+        const validation = validateProviderSettings(updated);
+        let permitted = true;
+        if (validation.ok && updated.providerType === 'openai-compatible') {
+          permitted = await hasOriginPermission(updated.customBaseUrl);
+        }
+        if (!validation.ok || !permitted) {
+          // Never swap/mutate the active provider to an invalid or unpermitted endpoint mid-capture
+          offscreenPartial = omitProviderSettings(partial);
+        }
+      }
+
+      if (
+        Object.keys(offscreenPartial).length > 0 &&
+        (await hasOffscreenDocument())
+      ) {
         chrome.runtime
           .sendMessage({
             type: 'OFFSCREEN_UPDATE_SETTINGS',
-            settings: partial,
+            settings: offscreenPartial,
           } satisfies RuntimeMessage)
           .catch(() => {});
       }
