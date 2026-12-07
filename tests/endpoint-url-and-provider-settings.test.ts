@@ -2,6 +2,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GeminiProvider} from '../src/core/gemini-provider';
 import {OpenAICompatibleProvider} from '../src/core/openai-compatible-provider';
 import {
+  applyLiveProviderUpdate,
   createTranslatorProvider,
   validateProviderSettings,
 } from '../src/core/provider-factory';
@@ -33,6 +34,12 @@ describe('endpoint URL validation & MV3 match patterns', () => {
       hostLabel: '127.0.0.1:8080',
       isLocalhost: true,
     });
+
+    const loopbackAlt = validateEndpointBaseUrl('http://127.0.0.2:8000/v1');
+    expect(loopbackAlt.ok && loopbackAlt.isLocalhost).toBe(true);
+
+    const anyAddr = validateEndpointBaseUrl('http://0.0.0.0:8080/v1');
+    expect(anyAddr.ok && anyAddr.isLocalhost).toBe(true);
 
     const macMiniLan = validateEndpointBaseUrl('http://macmini.local:8080/v1/');
     expect(macMiniLan).toEqual({
@@ -160,5 +167,76 @@ describe('provider settings normalization & factory', () => {
     expect(createTranslatorProvider(customValid)).toBeInstanceOf(
       OpenAICompatibleProvider,
     );
+  });
+
+  it('guards live provider switching and config updates during active capture', () => {
+    const geminiSettings: ExtensionSettings = {
+      ...DEFAULT_SETTINGS,
+      providerType: 'gemini',
+      apiKey: 'AIza-test',
+    };
+    const initialProvider = createTranslatorProvider(geminiSettings);
+
+    // Non-provider update should be a no-op
+    const nonProviderRes = applyLiveProviderUpdate(
+      initialProvider,
+      'gemini',
+      {...geminiSettings, vadThreshold: 0.02},
+      {vadThreshold: 0.02},
+    );
+    expect(nonProviderRes.changed).toBe(false);
+    expect(nonProviderRes.error).toBeUndefined();
+    expect(nonProviderRes.provider).toBe(initialProvider);
+
+    // Invalid live switch (missing customModelId) must preserve existing provider
+    const invalidSwitchRes = applyLiveProviderUpdate(
+      initialProvider,
+      'gemini',
+      {
+        ...geminiSettings,
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+        customModelId: '',
+      },
+      {providerType: 'openai-compatible'},
+    );
+    expect(invalidSwitchRes.changed).toBe(false);
+    expect(invalidSwitchRes.error).toContain('Model ID');
+    expect(invalidSwitchRes.provider).toBe(initialProvider);
+
+    // Valid live switch creates the new provider instance
+    const validSwitchRes = applyLiveProviderUpdate(
+      initialProvider,
+      'gemini',
+      {
+        ...geminiSettings,
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+        customModelId: 'qwen2.5-omni-7b',
+      },
+      {
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+        customModelId: 'qwen2.5-omni-7b',
+      },
+    );
+    expect(validSwitchRes.changed).toBe(true);
+    expect(validSwitchRes.error).toBeUndefined();
+    expect(validSwitchRes.provider).toBeInstanceOf(OpenAICompatibleProvider);
+
+    // Same-provider live config update mutates in place
+    const inPlaceRes = applyLiveProviderUpdate(
+      validSwitchRes.provider,
+      'openai-compatible',
+      {
+        ...geminiSettings,
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+        customModelId: 'gemma-3n',
+      },
+      {customModelId: 'gemma-3n'},
+    );
+    expect(inPlaceRes.changed).toBe(true);
+    expect(inPlaceRes.provider).toBe(validSwitchRes.provider);
   });
 });

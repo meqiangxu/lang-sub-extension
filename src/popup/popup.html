@@ -88,7 +88,7 @@
                 type="url"
                 autocomplete="off"
                 spellcheck="false"
-                placeholder="http://localhost:11434/v1"
+                placeholder="http://localhost:8080/v1"
               />
               <button id="test-custom-btn" class="secondary-btn" type="button">Test</button>
             </div>
@@ -128,11 +128,16 @@
                 Show
               </button>
             </div>
+            <p id="custom-http-token-warning" class="field-warning hidden" role="status">
+              Warning: Bearer token will be sent unencrypted over plain HTTP to a non-localhost host. Use HTTPS (e.g., Tailscale HTTPS) when possible.
+            </p>
           </label>
 
           <p class="field-hint">
-            Uses OpenAI-compatible <code>/chat/completions</code> (<code>input_audio</code>) &amp;
-            <code>/models</code>. Chrome requests host access only for this origin on demand.
+            Requires an <strong>audio-capable multimodal model</strong> supporting
+            <code>/chat/completions</code> (<code>input_audio</code>) &amp; <code>/models</code>
+            (e.g., Qwen2.5-Omni / Gemma 3n on <code>llama.cpp</code>, MLX, or vLLM). Chrome
+            requests host access only for this origin on demand.
           </p>
         </div>
       </section>

@@ -10,7 +10,7 @@ import type {
 
 export const DEFAULT_PROVIDER_TYPE: ProviderType = 'gemini';
 export const DEFAULT_MODEL_ID = 'gemini-3-flash-preview';
-export const DEFAULT_CUSTOM_BASE_URL = 'http://localhost:11434/v1';
+export const DEFAULT_CUSTOM_BASE_URL = 'http://localhost:8080/v1';
 
 export const PROVIDER_TYPES: ReadonlyArray<ProviderType> = [
   'gemini',
@@ -21,9 +21,8 @@ export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<{
   label: string;
   baseUrl: string;
 }> = [
-  {label: 'Ollama', baseUrl: 'http://localhost:11434/v1'},
-  {label: 'LM Studio', baseUrl: 'http://localhost:1234/v1'},
   {label: 'llama.cpp / MLX', baseUrl: 'http://localhost:8080/v1'},
+  {label: 'vLLM', baseUrl: 'http://localhost:8000/v1'},
   {label: 'Mac mini LAN', baseUrl: 'http://macmini.local:8080/v1'},
 ];
 
@@ -162,6 +161,7 @@ export const API_CONFIG = {
   STALE_CHUNK_MS: 10000,
   BACKOFF_BASE_MS: 2000,
   BACKOFF_MAX_MS: 8000,
+  MAX_CONSECUTIVE_BAD_REQUESTS: 3,
 } as const;
 
 export const OVERLAY_CONFIG = {

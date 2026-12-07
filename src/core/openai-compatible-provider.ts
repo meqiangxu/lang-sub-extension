@@ -1,4 +1,4 @@
-import {API_CONFIG} from '../shared/constants';
+import {API_CONFIG, AUDIO_CONFIG} from '../shared/constants';
 import {validateEndpointBaseUrl} from '../shared/endpoint-url';
 import {
   buildSubtitleSystemInstruction,
@@ -12,6 +12,7 @@ import {
   type TranslationResult,
   type TranslatorProvider,
 } from './translator-provider';
+import {encodeWavBase64} from './wav-encoder';
 
 export interface OpenAICompatibleProviderConfig {
   baseUrl: string;
@@ -89,6 +90,24 @@ function extractSelfHostedUsage(
     // Self-hosted local / known-host endpoints incur $0 cloud API cost
     estimatedCostUsd: 0,
   };
+}
+
+function isResponseFormatError(message: string): boolean {
+  return /\b(response_format|json_object)\b/i.test(message);
+}
+
+let cachedSilentProbeWavBase64: string | null = null;
+
+function getSilentProbeWavBase64(): string {
+  if (cachedSilentProbeWavBase64 === null) {
+    // 100ms of 16kHz mono silence (~3.2 KB WAV) to verify server + model accept input_audio
+    const sampleCount = Math.round(AUDIO_CONFIG.TARGET_SAMPLE_RATE * 0.1);
+    cachedSilentProbeWavBase64 = encodeWavBase64(
+      new Float32Array(sampleCount),
+      AUDIO_CONFIG.TARGET_SAMPLE_RATE,
+    );
+  }
+  return cachedSilentProbeWavBase64;
 }
 
 function parseModelsList(data: OpenAIModelsResponse): ModelInfo[] {
@@ -232,15 +251,16 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
         startedAt,
       );
     } catch (err) {
-      // Automatic one-time fallback if a local server rejects response_format with 400/422
+      // Automatic fallback only when the server specifically rejects response_format;
+      // cache only after the retry without response_format actually succeeds.
       if (
         includeResponseFormat &&
         err instanceof ProviderError &&
         err.code === 'BAD_REQUEST' &&
-        (err.status === 400 || err.status === 422)
+        (err.status === 400 || err.status === 422) &&
+        isResponseFormatError(err.message)
       ) {
-        this.unsupportedResponseFormatKeys.add(cacheKey);
-        return await this.executeChatCompletion(
+        const retryResult = await this.executeChatCompletion(
           request,
           normalizedUrl,
           hostLabel,
@@ -248,6 +268,8 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
           false,
           startedAt,
         );
+        this.unsupportedResponseFormatKeys.add(cacheKey);
+        return retryResult;
       }
       throw err;
     }
@@ -289,6 +311,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
   async testConnection(
     signal?: AbortSignal,
+    options?: {probeAudio?: boolean},
   ): Promise<{ok: boolean; error?: string}> {
     const validation = validateEndpointBaseUrl(this.baseUrl);
     if (!validation.ok) {
@@ -317,7 +340,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
           models = parseModelsList(data);
         } catch {
           // Some lightweight servers return 200 OK with non-standard or empty body
-          return {ok: true};
+          models = [];
         }
 
         const configuredModel = this.modelId.trim();
@@ -331,6 +354,43 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
             error: `Connected to ${hostLabel}, but model "${configuredModel}" was not found. Click Refresh to load available models.`,
           };
         }
+
+        if (configuredModel.length > 0 && options?.probeAudio !== false) {
+          try {
+            await this.translateAudio({
+              audioBase64: getSilentProbeWavBase64(),
+              mimeType: 'audio/wav',
+              audioDurationSec: 0.1,
+              sourceLang: 'auto',
+              targetLang: 'en',
+              signal,
+            });
+          } catch (probeErr) {
+            if (probeErr instanceof ProviderError) {
+              if (probeErr.code === 'BAD_REQUEST') {
+                return {
+                  ok: false,
+                  error: `Connected to ${hostLabel}, but "${configuredModel}" rejected audio input (input_audio). Ensure your server and model support multimodal audio input. (${probeErr.message})`,
+                };
+              }
+              if (probeErr.code === 'PARSE_ERROR') {
+                return {
+                  ok: false,
+                  error: `Connected to ${hostLabel}, but "${configuredModel}" did not return valid subtitle JSON.`,
+                };
+              }
+              return {ok: false, error: probeErr.message};
+            }
+            return {
+              ok: false,
+              error:
+                probeErr instanceof Error
+                  ? probeErr.message
+                  : `Audio probe failed on ${hostLabel}.`,
+            };
+          }
+        }
+
         return {ok: true};
       }
 
@@ -356,7 +416,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
         if (err.code === 'NETWORK_ERROR') {
           return {
             ok: false,
-            error: `Cannot reach ${hostLabel}. Verify the server is running, reachable on your network, and allows CORS.`,
+            error: `Cannot reach ${hostLabel}. Verify the server is running, bound to a reachable address, and not blocked by a firewall.`,
           };
         }
         return {ok: false, error: err.message};

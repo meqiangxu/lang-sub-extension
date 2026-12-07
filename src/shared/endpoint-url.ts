@@ -16,8 +16,7 @@ export type EndpointUrlValidationResult =
 
 /**
  * Validates and normalizes an HTTP(S) base URL for a local or known-host model server.
- * Produces a Chrome MV3 match pattern without port numbers (Chrome rejects ports in
- * `chrome.permissions.request({origins: [...]})`).
+ * Produces a port-free Chrome MV3 match pattern so permission matches any port on the host.
  */
 export function validateEndpointBaseUrl(
   rawUrl: string,
@@ -27,7 +26,7 @@ export function validateEndpointBaseUrl(
     return {
       ok: false,
       error:
-        'Please enter an endpoint Base URL (e.g. http://localhost:11434/v1 or http://macmini.local:8080/v1).',
+        'Please enter an endpoint Base URL (e.g. http://localhost:8080/v1 or http://macmini.local:8080/v1).',
     };
   }
 
@@ -73,15 +72,16 @@ export function validateEndpointBaseUrl(
 
   const normalizedPathname = parsed.pathname.replace(/\/+$/, '');
   const normalizedUrl = `${parsed.origin}${normalizedPathname}`;
-  // Chrome MV3 host permission match patterns must omit port numbers.
+  // Omit port numbers so the MV3 host permission pattern covers any port on this host cleanly.
   const originPattern = `${parsed.protocol}//${parsed.hostname}/*`;
   const hostLabel = parsed.host;
   const lowerHost = parsed.hostname.toLowerCase();
   const isLocalhost =
     lowerHost === 'localhost' ||
-    lowerHost === '127.0.0.1' ||
+    lowerHost === '0.0.0.0' ||
     lowerHost === '[::1]' ||
-    lowerHost === '::1';
+    lowerHost === '::1' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lowerHost);
 
   return {
     ok: true,

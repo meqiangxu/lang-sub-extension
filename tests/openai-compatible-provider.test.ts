@@ -201,6 +201,59 @@ describe('openai-compatible-provider', () => {
     expect(body3.response_format).toBeUndefined();
   });
 
+  it('does not retry or poison response_format cache on unrelated 400 errors or failed retries', async () => {
+    const audioErrFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'input_audio is not supported'}}, 400),
+      );
+
+    const providerAudioErr = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8080/v1',
+      modelId: 'text-only-model',
+      fetchFn: audioErrFetch,
+    });
+
+    await expect(
+      providerAudioErr.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 1,
+        sourceLang: 'ja',
+        targetLang: 'zh-CN',
+      }),
+    ).rejects.toMatchObject({code: 'BAD_REQUEST', status: 400});
+    expect(audioErrFetch).toHaveBeenCalledTimes(1);
+    expect(providerAudioErr.isResponseFormatUnsupported()).toBe(false);
+
+    const failedRetryFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'response_format not supported'}}, 400),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'input_audio not supported'}}, 400),
+      );
+
+    const providerFailedRetry = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8080/v1',
+      modelId: 'broken-model',
+      fetchFn: failedRetryFetch,
+    });
+
+    await expect(
+      providerFailedRetry.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 1,
+        sourceLang: 'ja',
+        targetLang: 'zh-CN',
+      }),
+    ).rejects.toMatchObject({code: 'BAD_REQUEST', status: 400});
+    expect(failedRetryFetch).toHaveBeenCalledTimes(2);
+    expect(providerFailedRetry.isResponseFormatUnsupported()).toBe(false);
+  });
+
   it('maps 401/403, 429, 404, 500, timeout, and parse errors cleanly', async () => {
     const provider401 = new OpenAICompatibleProvider({
       baseUrl: 'http://macmini.local:8080/v1',
@@ -362,15 +415,67 @@ describe('openai-compatible-provider', () => {
     ]);
   });
 
-  it('tests connection and reports reachable, missing model, auth, 404, and unreachable errors', async () => {
+  it('tests connection with audio probe and reports reachable, audio-unsupported, missing model, auth, 404, and unreachable errors', async () => {
+    const okFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({data: [{id: 'qwen2.5-omni-7b'}]}))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_speech: false,
+                  source_text: '',
+                  translated_text: '',
+                }),
+              },
+            },
+          ],
+        }),
+      );
     const okProvider = new OpenAICompatibleProvider({
       baseUrl: 'http://macmini.local:8080/v1',
       modelId: 'qwen2.5-omni-7b',
-      fetchFn: vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(jsonResponse({data: [{id: 'qwen2.5-omni-7b'}]})),
+      fetchFn: okFetch,
     });
     expect(await okProvider.testConnection()).toEqual({ok: true});
+    expect(okFetch).toHaveBeenCalledTimes(2);
+    expect(okFetch.mock.calls[0][0]).toBe(
+      'http://macmini.local:8080/v1/models',
+    );
+    expect(okFetch.mock.calls[1][0]).toBe(
+      'http://macmini.local:8080/v1/chat/completions',
+    );
+    const probeBody = JSON.parse(String(okFetch.mock.calls[1][1]?.body));
+    expect(probeBody.messages[1].content[1].type).toBe('input_audio');
+    expect(probeBody.messages[1].content[1].input_audio.format).toBe('wav');
+
+    const noModelFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({data: [{id: 'qwen2.5-omni-7b'}]}));
+    const noModelProvider = new OpenAICompatibleProvider({
+      baseUrl: 'http://macmini.local:8080/v1',
+      modelId: '',
+      fetchFn: noModelFetch,
+    });
+    expect(await noModelProvider.testConnection()).toEqual({ok: true});
+    expect(noModelFetch).toHaveBeenCalledTimes(1);
+
+    const noAudioFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({data: [{id: 'llama3.2'}]}))
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'input_audio is not supported'}}, 400),
+      );
+    const noAudioProvider = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8080/v1',
+      modelId: 'llama3.2',
+      fetchFn: noAudioFetch,
+    });
+    const noAudioRes = await noAudioProvider.testConnection();
+    expect(noAudioRes.ok).toBe(false);
+    expect(noAudioRes.error).toContain('rejected audio input');
 
     const missingModelProvider = new OpenAICompatibleProvider({
       baseUrl: 'http://macmini.local:8080/v1',
@@ -415,5 +520,6 @@ describe('openai-compatible-provider', () => {
     const unreachableRes = await unreachableProvider.testConnection();
     expect(unreachableRes.ok).toBe(false);
     expect(unreachableRes.error).toContain('Cannot reach macmini.local:8080');
+    expect(unreachableRes.error).not.toContain('CORS');
   });
 });

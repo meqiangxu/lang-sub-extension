@@ -45,7 +45,7 @@ See [tech_spec.md](tech_spec.md) for the full architecture and design specificat
 
 - **Node.js** 20+ (22 LTS recommended)
 - **Google Chrome** Desktop
-- Either a **Google AI Studio Gemini API Key** _or_ a **local / LAN OpenAI-compatible audio-capable model server** (e.g., MLX, vLLM, `llama.cpp`, Ollama, LM Studio on `localhost` or a home Mac mini)
+- Either a **Google AI Studio Gemini API Key** _or_ a **local / LAN OpenAI-compatible audio-capable model server** supporting `input_audio` on `/chat/completions` (e.g., `llama.cpp`, MLX, or vLLM running Qwen2.5-Omni / Gemma 3n on `localhost` or a home Mac mini)
 
 ### Build & Load Unpacked
 
@@ -66,7 +66,7 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key) or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:11434/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access and load models), choose your Source & Target languages, and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key) or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 

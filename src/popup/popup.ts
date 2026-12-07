@@ -88,6 +88,9 @@ const els = {
   customApiKeyInput: document.getElementById(
     'custom-api-key-input',
   ) as HTMLInputElement,
+  customHttpTokenWarning: document.getElementById(
+    'custom-http-token-warning',
+  ) as HTMLParagraphElement,
   toggleCustomKeyBtn: document.getElementById(
     'toggle-custom-key-btn',
   ) as HTMLButtonElement,
@@ -192,6 +195,32 @@ function setKeyTestStatus(
   els.keyTestStatus.className = `inline-status ${variant}`;
 }
 
+function updateHttpTokenWarning(baseUrl: string, apiKey: string): void {
+  const hasToken = apiKey.trim().length > 0;
+  const validated = validateEndpointBaseUrl(baseUrl);
+  const showWarning =
+    hasToken &&
+    validated.ok &&
+    validated.normalizedUrl.startsWith('http://') &&
+    !validated.isLocalhost;
+  els.customHttpTokenWarning.classList.toggle('hidden', !showWarning);
+}
+
+function updateCaptureLockedControls(isCapturing: boolean): void {
+  const lockTitle = isCapturing
+    ? 'Stop live subtitles to change provider or endpoint'
+    : '';
+  els.providerTypeSelect.disabled = isCapturing;
+  els.providerTypeSelect.title = lockTitle;
+  els.customBaseUrlInput.disabled = isCapturing;
+  els.customBaseUrlInput.title = lockTitle;
+  for (const child of Array.from(els.customUrlPresets.children)) {
+    if (child instanceof HTMLButtonElement) {
+      child.disabled = isCapturing;
+    }
+  }
+}
+
 function renderCustomUrlPresetChips(): void {
   if (els.customUrlPresets.childElementCount > 0) return;
   for (const preset of CUSTOM_ENDPOINT_PRESETS) {
@@ -200,9 +229,12 @@ function renderCustomUrlPresetChips(): void {
     btn.className = 'preset-chip';
     btn.textContent = preset.label;
     btn.title = preset.baseUrl;
+    btn.disabled = currentSession.state === 'capturing';
     btn.addEventListener('click', () => {
+      if (currentSession.state === 'capturing') return;
       els.customBaseUrlInput.value = preset.baseUrl;
       setKeyTestStatus('');
+      updateHttpTokenWarning(preset.baseUrl, els.customApiKeyInput.value);
       updateBrandSub(
         currentSettings.providerType,
         preset.baseUrl,
@@ -327,6 +359,7 @@ function renderSettings(settings: ExtensionSettings): void {
 
   els.customBaseUrlInput.value = settings.customBaseUrl;
   els.customApiKeyInput.value = settings.customApiKey;
+  updateHttpTokenWarning(settings.customBaseUrl, settings.customApiKey);
   renderCustomModelOptions(settings.customModelId);
 
   renderSourceLangOptions(settings.sourceLang);
@@ -392,6 +425,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-capturing');
     els.toggleCaptureBtn.textContent = 'Stop Live Subtitles';
     els.toggleCaptureBtn.classList.add('capturing');
+    updateCaptureLockedControls(true);
     showError(null);
     showStatusBadge(session.statusBadge);
   } else if (session.state === 'error') {
@@ -399,6 +433,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-error');
     els.toggleCaptureBtn.textContent = 'Start Live Subtitles';
     els.toggleCaptureBtn.classList.remove('capturing');
+    updateCaptureLockedControls(false);
     showError(session.errorMessage ?? 'Capture stopped with an error.');
     showStatusBadge(null);
   } else {
@@ -406,6 +441,7 @@ function renderSessionState(session: SessionState): void {
     els.statusPill.classList.add('status-idle');
     els.toggleCaptureBtn.textContent = 'Start Live Subtitles';
     els.toggleCaptureBtn.classList.remove('capturing');
+    updateCaptureLockedControls(false);
     showStatusBadge(null);
   }
 }
@@ -668,7 +704,8 @@ async function handleTestCustomEndpoint(): Promise<void> {
   const customApiKey = els.customApiKeyInput.value.trim();
   const customModelId = els.customModelInput.value.trim();
   els.customBaseUrlInput.value = urlCheck.normalizedUrl;
-  setKeyTestStatus('Testing...', 'muted');
+  updateHttpTokenWarning(urlCheck.normalizedUrl, customApiKey);
+  setKeyTestStatus(customModelId ? 'Testing audio...' : 'Testing...', 'muted');
 
   await persistSettings({
     providerType: 'openai-compatible',
@@ -766,6 +803,10 @@ function bindEvents(): void {
   });
 
   els.providerTypeSelect.addEventListener('change', () => {
+    if (currentSession.state === 'capturing') {
+      els.providerTypeSelect.value = currentSettings.providerType;
+      return;
+    }
     const providerType = normalizeProviderType(els.providerTypeSelect.value);
     setKeyTestStatus('');
     showError(null);
@@ -817,12 +858,24 @@ function bindEvents(): void {
     void persistSettings({modelId});
   });
 
+  els.customBaseUrlInput.addEventListener('input', () => {
+    updateHttpTokenWarning(
+      els.customBaseUrlInput.value,
+      els.customApiKeyInput.value,
+    );
+  });
+
   els.customBaseUrlInput.addEventListener('change', () => {
+    if (currentSession.state === 'capturing') {
+      els.customBaseUrlInput.value = currentSettings.customBaseUrl;
+      return;
+    }
     const raw = els.customBaseUrlInput.value.trim();
     const validated = validateEndpointBaseUrl(raw);
     const nextUrl = validated.ok ? validated.normalizedUrl : raw;
     els.customBaseUrlInput.value = nextUrl;
     setKeyTestStatus('');
+    updateHttpTokenWarning(nextUrl, els.customApiKeyInput.value);
     updateBrandSub(
       currentSettings.providerType,
       nextUrl,
@@ -862,9 +915,18 @@ function bindEvents(): void {
     els.toggleCustomKeyBtn.textContent = isPassword ? 'Hide' : 'Show';
   });
 
+  els.customApiKeyInput.addEventListener('input', () => {
+    updateHttpTokenWarning(
+      els.customBaseUrlInput.value,
+      els.customApiKeyInput.value,
+    );
+  });
+
   els.customApiKeyInput.addEventListener('change', () => {
+    const trimmed = els.customApiKeyInput.value.trim();
     setKeyTestStatus('');
-    void persistSettings({customApiKey: els.customApiKeyInput.value.trim()});
+    updateHttpTokenWarning(els.customBaseUrlInput.value, trimmed);
+    void persistSettings({customApiKey: trimmed});
   });
 
   els.sourceLangSelect.addEventListener('change', () => {

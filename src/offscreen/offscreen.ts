@@ -1,7 +1,8 @@
 import {ContextBuffer} from '../core/context-buffer';
-import {GeminiProvider} from '../core/gemini-provider';
-import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
-import {createTranslatorProvider} from '../core/provider-factory';
+import {
+  applyLiveProviderUpdate,
+  createTranslatorProvider,
+} from '../core/provider-factory';
 import {
   ProviderError,
   type TranslatorProvider,
@@ -44,6 +45,7 @@ let inFlightCount = 0;
 const activeControllers = new Set<AbortController>();
 
 let backoffStep = 0;
+let consecutiveBadRequests = 0;
 let rateLimitUntil = 0;
 let backoffTimer: ReturnType<typeof setTimeout> | null = null;
 let currentStatusBadge: string | undefined;
@@ -84,6 +86,7 @@ async function cleanupResources(): Promise<void> {
   pendingQueue = [];
   inFlightCount = 0;
   backoffStep = 0;
+  consecutiveBadRequests = 0;
   rateLimitUntil = 0;
   currentStatusBadge = undefined;
 
@@ -216,8 +219,9 @@ async function processChunk(item: QueuedChunk): Promise<void> {
 
     if (!isCapturing) return;
 
-    // Reset rate-limit backoff upon successful response
+    // Reset rate-limit backoff and bad-request streak upon successful response
     backoffStep = 0;
+    consecutiveBadRequests = 0;
     const hadBadge = currentStatusBadge !== undefined;
     currentStatusBadge = undefined;
 
@@ -287,6 +291,19 @@ async function processChunk(item: QueuedChunk): Promise<void> {
       }
 
       if (err.code === 'BAD_REQUEST') {
+        consecutiveBadRequests += 1;
+        if (consecutiveBadRequests >= API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS) {
+          const failedTabId = activeTabId;
+          await cleanupResources();
+          activeTabId = failedTabId;
+          broadcastStatus('error', {
+            errorMessage:
+              err.message ||
+              'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
+          });
+          activeTabId = null;
+          return;
+        }
         currentStatusBadge = err.message.slice(0, 96);
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
       }
@@ -412,14 +429,15 @@ async function stopCapture(): Promise<ActionResponse> {
 
 function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (!currentSettings) return;
-  const prevProviderType = currentSettings.providerType;
-  const prevSourceLang = currentSettings.sourceLang;
-  const prevTargetLang = currentSettings.targetLang;
-  currentSettings = {
-    ...currentSettings,
+  const prevSettings = currentSettings;
+  const prevProviderType = prevSettings.providerType;
+  const prevSourceLang = prevSettings.sourceLang;
+  const prevTargetLang = prevSettings.targetLang;
+  let nextSettings: ExtensionSettings = {
+    ...prevSettings,
     ...partial,
     overlayPos: {
-      ...currentSettings.overlayPos,
+      ...prevSettings.overlayPos,
       ...(partial.overlayPos ?? {}),
     },
   };
@@ -428,31 +446,32 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
     vadChunker.setThreshold(partial.vadThreshold);
   }
   if (provider) {
-    if (currentSettings.providerType !== prevProviderType) {
-      provider = createTranslatorProvider(currentSettings, {
-        timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
-      });
-    } else if (
-      provider instanceof GeminiProvider &&
-      (partial.apiKey !== undefined || partial.modelId !== undefined)
-    ) {
-      provider.updateConfig({
-        apiKey: partial.apiKey,
-        modelId: partial.modelId,
-      });
-    } else if (
-      provider instanceof OpenAICompatibleProvider &&
-      (partial.customBaseUrl !== undefined ||
-        partial.customApiKey !== undefined ||
-        partial.customModelId !== undefined)
-    ) {
-      provider.updateConfig({
-        baseUrl: partial.customBaseUrl,
-        apiKey: partial.customApiKey,
-        modelId: partial.customModelId,
-      });
+    const result = applyLiveProviderUpdate(
+      provider,
+      prevProviderType,
+      nextSettings,
+      partial,
+      {timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS},
+    );
+    if (result.changed) {
+      provider = result.provider;
+      consecutiveBadRequests = 0;
+    } else if (result.error) {
+      console.warn(
+        `[Lang Sub] Ignored invalid live provider update: ${result.error}`,
+      );
+      nextSettings = {
+        ...nextSettings,
+        providerType: prevSettings.providerType,
+        apiKey: prevSettings.apiKey,
+        modelId: prevSettings.modelId,
+        customBaseUrl: prevSettings.customBaseUrl,
+        customApiKey: prevSettings.customApiKey,
+        customModelId: prevSettings.customModelId,
+      };
     }
   }
+  currentSettings = nextSettings;
   if (
     currentSettings.sourceLang !== prevSourceLang ||
     currentSettings.targetLang !== prevTargetLang

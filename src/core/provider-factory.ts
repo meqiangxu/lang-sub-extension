@@ -63,3 +63,94 @@ export function createTranslatorProvider(
     fetchFn,
   });
 }
+
+const PROVIDER_SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
+  'providerType',
+  'apiKey',
+  'modelId',
+  'customBaseUrl',
+  'customApiKey',
+  'customModelId',
+];
+
+export function hasProviderSettingChanges(
+  partial: Partial<ExtensionSettings>,
+): boolean {
+  return PROVIDER_SETTING_KEYS.some(key => partial[key] !== undefined);
+}
+
+export function omitProviderSettings(
+  partial: Partial<ExtensionSettings>,
+): Partial<ExtensionSettings> {
+  const filtered: Partial<ExtensionSettings> = {...partial};
+  for (const key of PROVIDER_SETTING_KEYS) {
+    delete filtered[key];
+  }
+  return filtered;
+}
+
+export interface LiveProviderUpdateResult {
+  provider: TranslatorProvider;
+  changed: boolean;
+  error?: string;
+}
+
+/**
+ * Safely applies a live settings update to an active TranslatorProvider during capture.
+ * Refuses to swap or mutate the provider if the resulting settings fail validation.
+ */
+export function applyLiveProviderUpdate(
+  currentProvider: TranslatorProvider,
+  prevProviderType: ExtensionSettings['providerType'],
+  nextSettings: ExtensionSettings,
+  partial: Partial<ExtensionSettings>,
+  options?: ProviderFactoryOptions,
+): LiveProviderUpdateResult {
+  if (!hasProviderSettingChanges(partial)) {
+    return {provider: currentProvider, changed: false};
+  }
+
+  const validation = validateProviderSettings(nextSettings);
+  if (!validation.ok) {
+    return {
+      provider: currentProvider,
+      changed: false,
+      error: validation.error,
+    };
+  }
+
+  const nextProviderType = normalizeProviderType(nextSettings.providerType);
+  if (nextProviderType !== normalizeProviderType(prevProviderType)) {
+    return {
+      provider: createTranslatorProvider(nextSettings, options),
+      changed: true,
+    };
+  }
+
+  if (
+    currentProvider instanceof GeminiProvider &&
+    (partial.apiKey !== undefined || partial.modelId !== undefined)
+  ) {
+    currentProvider.updateConfig({
+      apiKey: partial.apiKey,
+      modelId: partial.modelId,
+    });
+    return {provider: currentProvider, changed: true};
+  }
+
+  if (
+    currentProvider instanceof OpenAICompatibleProvider &&
+    (partial.customBaseUrl !== undefined ||
+      partial.customApiKey !== undefined ||
+      partial.customModelId !== undefined)
+  ) {
+    currentProvider.updateConfig({
+      baseUrl: partial.customBaseUrl,
+      apiKey: partial.customApiKey,
+      modelId: partial.customModelId,
+    });
+    return {provider: currentProvider, changed: true};
+  }
+
+  return {provider: currentProvider, changed: false};
+}
