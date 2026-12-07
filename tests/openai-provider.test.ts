@@ -1,6 +1,9 @@
 import {describe, expect, it, vi} from 'vitest';
 import {OpenAIProvider} from '../src/core/openai-provider';
-import {ProviderError} from '../src/core/translator-provider';
+import {
+  ProviderError,
+  resolveChunkErrorAction,
+} from '../src/core/translator-provider';
 import {
   estimateOpenAICostUsd,
   getOpenAIPricingRates,
@@ -354,7 +357,7 @@ describe('openai-provider', () => {
       retryable: false,
     });
 
-    const fetch429 = vi
+    const fetch429Quota = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         jsonResponse(
@@ -366,7 +369,34 @@ describe('openai-provider', () => {
       new OpenAIProvider({
         apiKey: 'sk-test',
         modelId: 'gpt-audio-mini',
-        fetchFn: fetch429,
+        fetchFn: fetch429Quota,
+      }).translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 1,
+        sourceLang: 'ja',
+        targetLang: 'zh-CN',
+      }),
+    ).rejects.toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      status: 429,
+      retryable: false,
+      message: 'OpenAI API quota exceeded (429). Check your billing plan.',
+    });
+
+    const fetch429RateLimit = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {error: {code: 'rate_limit_exceeded', message: 'Too many requests'}},
+          429,
+        ),
+      );
+    await expect(
+      new OpenAIProvider({
+        apiKey: 'sk-test',
+        modelId: 'gpt-audio-mini',
+        fetchFn: fetch429RateLimit,
       }).translateAudio({
         audioBase64: 'UklGRg==',
         mimeType: 'audio/wav',
@@ -378,6 +408,7 @@ describe('openai-provider', () => {
       code: 'RATE_LIMIT',
       status: 429,
       retryable: true,
+      message: 'Rate limited by OpenAI API',
     });
 
     const fetch404 = vi
@@ -517,5 +548,94 @@ describe('openai-provider', () => {
     const unauthorized = await provider.testConnection();
     expect(unauthorized.ok).toBe(false);
     expect(unauthorized.error).toContain('Invalid OpenAI API Key');
+  });
+
+  it('stops capture cleanly on OpenAI insufficient_quota while backing off on transient rate limits', async () => {
+    const fetchQuota = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {error: {code: 'insufficient_quota', message: 'Quota exceeded'}},
+          429,
+        ),
+      );
+
+    let caughtErr: unknown;
+    try {
+      await new OpenAIProvider({
+        apiKey: 'sk-test',
+        modelId: 'gpt-audio-mini',
+        fetchFn: fetchQuota,
+      }).translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 1,
+        sourceLang: 'ja',
+        targetLang: 'zh-CN',
+      });
+    } catch (err) {
+      caughtErr = err;
+    }
+
+    expect(caughtErr).toBeInstanceOf(ProviderError);
+    expect(resolveChunkErrorAction(caughtErr as ProviderError, 0, 3)).toEqual({
+      type: 'stop',
+      errorMessage: 'OpenAI API quota exceeded (429). Check your billing plan.',
+    });
+
+    expect(
+      resolveChunkErrorAction(
+        new ProviderError(
+          'RATE_LIMIT',
+          'Rate limited by OpenAI API',
+          429,
+          true,
+        ),
+        0,
+        3,
+      ),
+    ).toEqual({
+      type: 'backoff',
+      statusBadge: 'Rate limited, retrying...',
+    });
+
+    expect(
+      resolveChunkErrorAction(
+        new ProviderError(
+          'AUTH_ERROR',
+          'Invalid OpenAI API Key or Permission Denied',
+          401,
+          false,
+        ),
+        0,
+        3,
+      ),
+    ).toEqual({
+      type: 'stop',
+      errorMessage: 'Invalid OpenAI API Key or Permission Denied',
+    });
+
+    expect(
+      resolveChunkErrorAction(
+        new ProviderError('BAD_REQUEST', 'Bad audio format', 400, false),
+        1,
+        3,
+      ),
+    ).toEqual({
+      type: 'skip',
+      statusBadge: 'Bad audio format',
+      consecutiveBadRequests: 2,
+    });
+
+    expect(
+      resolveChunkErrorAction(
+        new ProviderError('BAD_REQUEST', 'Bad audio format', 400, false),
+        2,
+        3,
+      ),
+    ).toEqual({
+      type: 'stop',
+      errorMessage: 'Bad audio format',
+    });
   });
 });

@@ -5,6 +5,7 @@ import {
 } from '../core/provider-factory';
 import {
   ProviderError,
+  resolveChunkErrorAction,
   type TranslatorProvider,
 } from '../core/translator-provider';
 import {type AudioChunk, VadChunker} from '../core/vad-chunker';
@@ -266,18 +267,24 @@ async function processChunk(item: QueuedChunk): Promise<void> {
     if (!isCapturing || requestEpoch !== langEpoch) return;
 
     if (err instanceof ProviderError) {
-      if (err.code === 'AUTH_ERROR') {
+      const action = resolveChunkErrorAction(
+        err,
+        consecutiveBadRequests,
+        API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS,
+      );
+
+      if (action.type === 'stop') {
         const failedTabId = activeTabId;
         await cleanupResources();
         activeTabId = failedTabId;
         broadcastStatus('error', {
-          errorMessage: err.message || 'Invalid API Key or Permission Denied',
+          errorMessage: action.errorMessage,
         });
         activeTabId = null;
         return;
       }
 
-      if (err.code === 'RATE_LIMIT') {
+      if (action.type === 'backoff') {
         const delayMs = Math.min(
           API_CONFIG.BACKOFF_MAX_MS,
           API_CONFIG.BACKOFF_BASE_MS * Math.pow(2, backoffStep),
@@ -285,30 +292,18 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         backoffStep = Math.min(backoffStep + 1, 2);
         rateLimitUntil = Date.now() + delayMs;
         dropStaleQueuedChunks(Date.now());
-        currentStatusBadge = 'Rate limited, retrying...';
+        currentStatusBadge = action.statusBadge;
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
         return;
       }
 
-      if (err.code === 'BAD_REQUEST') {
-        consecutiveBadRequests += 1;
-        if (consecutiveBadRequests >= API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS) {
-          const failedTabId = activeTabId;
-          await cleanupResources();
-          activeTabId = failedTabId;
-          broadcastStatus('error', {
-            errorMessage:
-              err.message ||
-              'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
-          });
-          activeTabId = null;
-          return;
-        }
-        currentStatusBadge = err.message.slice(0, 96);
+      consecutiveBadRequests = action.consecutiveBadRequests;
+      if (action.statusBadge !== undefined) {
+        currentStatusBadge = action.statusBadge;
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
       }
 
-      // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
+      // Timeout, 5xx, network, parse, or transient bad-request error: skip chunk and keep streaming
       console.warn(
         `[Lang Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
       );

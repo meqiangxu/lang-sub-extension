@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GeminiProvider} from '../src/core/gemini-provider';
 import {OpenAICompatibleProvider} from '../src/core/openai-compatible-provider';
@@ -5,9 +6,14 @@ import {OpenAIProvider} from '../src/core/openai-provider';
 import {
   applyLiveProviderUpdate,
   createTranslatorProvider,
+  getOptionalPermissionBaseUrl,
   validateProviderSettings,
 } from '../src/core/provider-factory';
-import {DEFAULT_SETTINGS, normalizeProviderType} from '../src/shared/constants';
+import {
+  API_CONFIG,
+  DEFAULT_SETTINGS,
+  normalizeProviderType,
+} from '../src/shared/constants';
 import {
   hasOriginPermission,
   requestOriginPermission,
@@ -116,6 +122,55 @@ describe('chrome.permissions origin helpers', () => {
     const res = await requestOriginPermission('http://192.168.1.42:8000/v1');
     expect(res.ok).toBe(false);
     expect(res.error).toContain('http://192.168.1.42/*');
+  });
+
+  it('treats api.openai.com as an on-demand optional host permission instead of required manifest host_permissions', async () => {
+    const contains = vi.fn().mockResolvedValue(false);
+    const request = vi.fn().mockResolvedValue(true);
+    (globalThis as unknown as {chrome?: unknown}).chrome = {
+      permissions: {contains, request},
+    };
+
+    expect(getOptionalPermissionBaseUrl(DEFAULT_SETTINGS)).toBeNull();
+    expect(
+      getOptionalPermissionBaseUrl({
+        ...DEFAULT_SETTINGS,
+        providerType: 'openai',
+      }),
+    ).toBe(API_CONFIG.OPENAI_API_BASE);
+    expect(
+      getOptionalPermissionBaseUrl({
+        ...DEFAULT_SETTINGS,
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+      }),
+    ).toBe('http://macmini.local:8080/v1');
+
+    const has = await hasOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    expect(has).toBe(false);
+    expect(contains).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+
+    const req = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    expect(req).toEqual({
+      ok: true,
+      originPattern: 'https://api.openai.com/*',
+    });
+    expect(request).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+
+    const manifest = JSON.parse(
+      readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
+    ) as {
+      host_permissions?: string[];
+      optional_host_permissions?: string[];
+    };
+    expect(manifest.host_permissions ?? []).not.toContain(
+      'https://api.openai.com/*',
+    );
+    expect(manifest.optional_host_permissions ?? []).toContain('https://*/*');
   });
 });
 

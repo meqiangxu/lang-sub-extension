@@ -11,8 +11,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://generativelanguage.googleapis.com/*",
-    "https://api.openai.com/*"
+    "https://generativelanguage.googleapis.com/*"
   ],
   "optional_host_permissions": [
     "http://*/*",

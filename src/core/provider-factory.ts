@@ -11,6 +11,23 @@ export interface ProviderFactoryOptions {
   fetchFn?: typeof fetch;
 }
 
+/**
+ * Returns the base URL requiring Chrome optional host permission for the active provider,
+ * or null when covered by required manifest host_permissions (Gemini).
+ */
+export function getOptionalPermissionBaseUrl(
+  settings: Pick<ExtensionSettings, 'providerType' | 'customBaseUrl'>,
+): string | null {
+  const providerType = normalizeProviderType(settings.providerType);
+  if (providerType === 'openai-compatible') {
+    return settings.customBaseUrl;
+  }
+  if (providerType === 'openai') {
+    return API_CONFIG.OPENAI_API_BASE;
+  }
+  return null;
+}
+
 export function validateProviderSettings(
   settings: ExtensionSettings,
 ): {ok: true} | {ok: false; error: string} {

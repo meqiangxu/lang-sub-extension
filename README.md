@@ -18,7 +18,7 @@ No cloud proxy server required. Your API keys and endpoint settings stay strictl
 - **Pluggable Cloud & Self-Hosted Translation**: Supports **Gemini Cloud API** (`x-goog-api-key` header auth, JSON Schema structured output, automatic `thinkingConfig` fallback), **OpenAI / ChatGPT API** (`Authorization: Bearer` header auth, Chat Completions `input_audio` WAV with `gpt-audio-mini` / `gpt-audio` / `gpt-4o-mini-audio-preview` / `gpt-4o-audio-preview`, automatic `response_format` fallback, and model-aware cost estimation), and **Local / Known-Host OpenAI-Compatible Endpoints** — automatically supporting both multimodal audio LLMs (`POST /chat/completions` with `input_audio`) and Whisper ASR servers (`POST /audio/transcriptions` & `/audio/translations`, e.g., MLX Whisper / `whisper.cpp`), with `GET /models` discovery, optional Bearer token, and `$0.00` self-hosted cost tracking.
 - **Fullscreen-Ready Shadow DOM Overlay**: Style-isolated floating pill with bilingual / translation-only modes, drag-to-reposition, hover controls (`A-` / `A+` / mode / hide), 8s silence auto-fade, `Alt+S` toggle, and automatic `fullscreenchange` re-parenting.
 - **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget (showing `$0.00 (Self-hosted)` for local/known-host endpoints).
-- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only for your configured local or known host) instead of requesting `<all_urls>`.
+- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only when you use `https://api.openai.com/*` or your configured local/known host) instead of requesting `<all_urls>`.
 
 ---
 
@@ -69,7 +69,7 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key), **OpenAI / ChatGPT API** (paste your `sk-...` API key and pick `gpt-audio-mini` or another audio model), or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key), **OpenAI / ChatGPT API** (paste your `sk-...` API key, pick `gpt-audio-mini` or another audio model, and click **Test** / **Refresh** or **Start** to grant single-origin access to `api.openai.com`), or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 

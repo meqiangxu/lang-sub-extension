@@ -2,6 +2,7 @@ import {GeminiProvider, type ModelInfo} from '../core/gemini-provider';
 import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
 import {OpenAIProvider} from '../core/openai-provider';
 import {
+  API_CONFIG,
   createEmptyUsage,
   CUSTOM_ENDPOINT_PRESETS,
   DEFAULT_SETTINGS,
@@ -626,6 +627,13 @@ async function handleToggleCapture(): Promise<void> {
         return;
       }
 
+      // Request single-origin host permission directly from the user click gesture
+      const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+      if (!perm.ok) {
+        showError(perm.error ?? 'Host permission is required for OpenAI API.');
+        return;
+      }
+
       await persistSettings({providerType, openaiApiKey, openaiModelId});
     } else {
       const apiKey = els.apiKeyInput.value.trim();
@@ -769,25 +777,41 @@ async function handleTestOpenAIKey(): Promise<void> {
   }
 
   els.testOpenaiKeyBtn.disabled = true;
-  setKeyTestStatus('Testing...', 'muted');
-  await persistSettings({
-    providerType: 'openai',
-    openaiApiKey: apiKey,
-    openaiModelId: modelId,
-  });
+  setKeyTestStatus('Requesting access...', 'muted');
 
-  const provider = new OpenAIProvider({apiKey, modelId});
-  const result = await provider.testConnection();
+  try {
+    const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    if (!perm.ok) {
+      setKeyTestStatus('Permission denied', 'err');
+      showError(perm.error ?? 'Host permission denied for OpenAI API.');
+      return;
+    }
 
-  if (result.ok) {
-    setKeyTestStatus('Key Valid ✓', 'ok');
-    showError(null);
-  } else {
+    setKeyTestStatus('Testing...', 'muted');
+    await persistSettings({
+      providerType: 'openai',
+      openaiApiKey: apiKey,
+      openaiModelId: modelId,
+    });
+
+    const provider = new OpenAIProvider({apiKey, modelId});
+    const result = await provider.testConnection();
+
+    if (result.ok) {
+      setKeyTestStatus('Key Valid ✓', 'ok');
+      showError(null);
+    } else {
+      setKeyTestStatus('Invalid', 'err');
+      showError(result.error ?? 'OpenAI API Key validation failed.');
+    }
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'OpenAI API Key validation failed.';
     setKeyTestStatus('Invalid', 'err');
-    showError(result.error ?? 'OpenAI API Key validation failed.');
+    showError(msg);
+  } finally {
+    els.testOpenaiKeyBtn.disabled = false;
   }
-
-  els.testOpenaiKeyBtn.disabled = false;
 }
 
 async function handleRefreshOpenAIModels(): Promise<void> {
@@ -799,10 +823,19 @@ async function handleRefreshOpenAIModels(): Promise<void> {
 
   els.refreshOpenaiModelsBtn.disabled = true;
   els.refreshOpenaiModelsBtn.textContent = '...';
-  setKeyTestStatus('Fetching models...', 'muted');
-  await persistSettings({providerType: 'openai', openaiApiKey: apiKey});
+  setKeyTestStatus('Requesting access...', 'muted');
 
   try {
+    const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    if (!perm.ok) {
+      setKeyTestStatus('Permission denied', 'err');
+      showError(perm.error ?? 'Host permission denied for OpenAI API.');
+      return;
+    }
+
+    setKeyTestStatus('Fetching models...', 'muted');
+    await persistSettings({providerType: 'openai', openaiApiKey: apiKey});
+
     const provider = new OpenAIProvider({
       apiKey,
       modelId:

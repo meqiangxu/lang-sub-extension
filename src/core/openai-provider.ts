@@ -475,11 +475,17 @@ export class OpenAIProvider implements TranslatorProvider {
 
     if (status === 429) {
       const isQuota = /insufficient_quota/i.test(bodyText);
+      if (isQuota) {
+        throw new ProviderError(
+          'QUOTA_EXCEEDED',
+          'OpenAI API quota exceeded (429). Check your billing plan.',
+          status,
+          false,
+        );
+      }
       throw new ProviderError(
         'RATE_LIMIT',
-        isQuota
-          ? 'OpenAI API quota exceeded (429). Check your billing plan.'
-          : 'Rate limited by OpenAI API',
+        'Rate limited by OpenAI API',
         status,
         true,
       );

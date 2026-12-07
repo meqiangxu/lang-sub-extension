@@ -1,4 +1,5 @@
 import {
+  getOptionalPermissionBaseUrl,
   hasProviderSettingChanges,
   omitProviderSettings,
   validateProviderSettings,
@@ -141,13 +142,14 @@ async function handleStartCapture(
       };
     }
 
-    if (settings.providerType === 'openai-compatible') {
-      const permitted = await hasOriginPermission(settings.customBaseUrl);
+    const permissionBaseUrl = getOptionalPermissionBaseUrl(settings);
+    if (permissionBaseUrl) {
+      const permitted = await hasOriginPermission(permissionBaseUrl);
       if (!permitted) {
-        const urlCheck = validateEndpointBaseUrl(settings.customBaseUrl);
+        const urlCheck = validateEndpointBaseUrl(permissionBaseUrl);
         const originLabel = urlCheck.ok
           ? urlCheck.originPattern
-          : settings.customBaseUrl;
+          : permissionBaseUrl;
         return {
           ok: false,
           error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
@@ -284,8 +286,9 @@ async function handleSettingsUpdated(
       if (hasProviderSettingChanges(partial)) {
         const validation = validateProviderSettings(updated);
         let permitted = true;
-        if (validation.ok && updated.providerType === 'openai-compatible') {
-          permitted = await hasOriginPermission(updated.customBaseUrl);
+        const permissionBaseUrl = getOptionalPermissionBaseUrl(updated);
+        if (validation.ok && permissionBaseUrl) {
+          permitted = await hasOriginPermission(permissionBaseUrl);
         }
         if (!validation.ok || !permitted) {
           // Never swap/mutate the active provider to an invalid or unpermitted endpoint mid-capture

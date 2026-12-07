@@ -47,6 +47,7 @@ export interface TranslatorProvider {
 
 export type ProviderErrorCode =
   | 'AUTH_ERROR'
+  | 'QUOTA_EXCEEDED'
   | 'RATE_LIMIT'
   | 'TIMEOUT'
   | 'NETWORK_ERROR'
@@ -63,6 +64,64 @@ export class ProviderError extends Error {
     super(message);
     this.name = 'ProviderError';
   }
+}
+
+export type ChunkErrorAction =
+  | {type: 'stop'; errorMessage: string}
+  | {type: 'backoff'; statusBadge: string}
+  | {type: 'skip'; statusBadge?: string; consecutiveBadRequests: number};
+
+/**
+ * Maps a ProviderError thrown while translating a chunk to the offscreen loop action.
+ */
+export function resolveChunkErrorAction(
+  err: ProviderError,
+  consecutiveBadRequests: number,
+  maxConsecutiveBadRequests: number,
+): ChunkErrorAction {
+  if (err.code === 'AUTH_ERROR') {
+    return {
+      type: 'stop',
+      errorMessage: err.message || 'Invalid API Key or Permission Denied',
+    };
+  }
+
+  if (err.code === 'QUOTA_EXCEEDED') {
+    return {
+      type: 'stop',
+      errorMessage:
+        err.message || 'API quota exceeded. Check your billing plan.',
+    };
+  }
+
+  if (err.code === 'RATE_LIMIT') {
+    return {
+      type: 'backoff',
+      statusBadge: 'Rate limited, retrying...',
+    };
+  }
+
+  if (err.code === 'BAD_REQUEST') {
+    const nextBadRequests = consecutiveBadRequests + 1;
+    if (nextBadRequests >= maxConsecutiveBadRequests) {
+      return {
+        type: 'stop',
+        errorMessage:
+          err.message ||
+          'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
+      };
+    }
+    return {
+      type: 'skip',
+      statusBadge: err.message.slice(0, 96),
+      consecutiveBadRequests: nextBadRequests,
+    };
+  }
+
+  return {
+    type: 'skip',
+    consecutiveBadRequests,
+  };
 }
 
 export function buildSubtitleSystemInstruction(
