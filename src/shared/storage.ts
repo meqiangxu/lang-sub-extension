@@ -46,6 +46,18 @@ export function mergeSettings(
     typeof merged.customApiKey === 'string' ? merged.customApiKey : '';
   merged.customModelId =
     typeof merged.customModelId === 'string' ? merged.customModelId : '';
+  merged.customTranslateBaseUrl =
+    typeof merged.customTranslateBaseUrl === 'string'
+      ? merged.customTranslateBaseUrl
+      : '';
+  merged.customTranslateApiKey =
+    typeof merged.customTranslateApiKey === 'string'
+      ? merged.customTranslateApiKey
+      : '';
+  merged.customTranslateModelId =
+    typeof merged.customTranslateModelId === 'string'
+      ? merged.customTranslateModelId
+      : '';
   merged.sourceLang = normalizeSourceLang(merged.sourceLang);
   merged.targetLang = normalizeTargetLang(merged.targetLang);
   return merged;

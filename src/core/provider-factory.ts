@@ -26,6 +26,28 @@ export function validateProviderSettings(
           'Please enter or select a Model ID for your local / known-host endpoint.',
       };
     }
+
+    const hasTranslateUrl = settings.customTranslateBaseUrl.trim().length > 0;
+    const hasTranslateModel = settings.customTranslateModelId.trim().length > 0;
+    if (hasTranslateUrl || hasTranslateModel) {
+      const translateUrlCheck = validateEndpointBaseUrl(
+        settings.customTranslateBaseUrl,
+      );
+      if (!translateUrlCheck.ok) {
+        return {
+          ok: false,
+          error: `Translation LLM URL: ${translateUrlCheck.error}`,
+        };
+      }
+      if (!hasTranslateModel) {
+        return {
+          ok: false,
+          error:
+            'Please enter or select a Model ID for the Translation LLM (or clear the Translation Base URL to disable it).',
+        };
+      }
+    }
+
     return {ok: true};
   }
 
@@ -51,6 +73,9 @@ export function createTranslatorProvider(
       baseUrl: settings.customBaseUrl,
       modelId: settings.customModelId,
       apiKey: settings.customApiKey,
+      translateBaseUrl: settings.customTranslateBaseUrl,
+      translateModelId: settings.customTranslateModelId,
+      translateApiKey: settings.customTranslateApiKey,
       timeoutMs,
       fetchFn,
     });
@@ -71,6 +96,9 @@ const PROVIDER_SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
   'customBaseUrl',
   'customApiKey',
   'customModelId',
+  'customTranslateBaseUrl',
+  'customTranslateApiKey',
+  'customTranslateModelId',
 ];
 
 export function hasProviderSettingChanges(
@@ -142,12 +170,18 @@ export function applyLiveProviderUpdate(
     currentProvider instanceof OpenAICompatibleProvider &&
     (partial.customBaseUrl !== undefined ||
       partial.customApiKey !== undefined ||
-      partial.customModelId !== undefined)
+      partial.customModelId !== undefined ||
+      partial.customTranslateBaseUrl !== undefined ||
+      partial.customTranslateApiKey !== undefined ||
+      partial.customTranslateModelId !== undefined)
   ) {
     currentProvider.updateConfig({
       baseUrl: partial.customBaseUrl,
       apiKey: partial.customApiKey,
       modelId: partial.customModelId,
+      translateBaseUrl: partial.customTranslateBaseUrl,
+      translateApiKey: partial.customTranslateApiKey,
+      translateModelId: partial.customTranslateModelId,
     });
     return {provider: currentProvider, changed: true};
   }

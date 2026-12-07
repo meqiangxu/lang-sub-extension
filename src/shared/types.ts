@@ -16,6 +16,9 @@ export interface ExtensionSettings {
   customBaseUrl: string;
   customApiKey: string;
   customModelId: string;
+  customTranslateBaseUrl: string;
+  customTranslateApiKey: string;
+  customTranslateModelId: string;
   sourceLang: SourceLang;
   targetLang: TargetLang;
   displayMode: DisplayMode;

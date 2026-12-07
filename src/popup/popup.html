@@ -133,12 +133,78 @@
             </p>
           </label>
 
+          <details id="translate-llm-details" class="sub-panel">
+            <summary class="sub-panel-summary">
+              <span>Stage 2 · Translation LLM (optional, for Whisper → ZH/EN)</span>
+              <span id="translate-test-status" class="inline-status"></span>
+            </summary>
+
+            <div class="sub-panel-body">
+              <label class="field">
+                <span class="field-label">Translation Base URL</span>
+                <div class="input-row">
+                  <input
+                    id="custom-translate-base-url-input"
+                    type="url"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="e.g. http://macmini.local:11434/v1"
+                  />
+                  <button id="test-translate-btn" class="secondary-btn" type="button">Test</button>
+                </div>
+                <div id="custom-translate-url-presets" class="preset-chips"></div>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Translation Models</span>
+                <div class="input-row">
+                  <select id="custom-translate-model-select"></select>
+                  <button id="refresh-translate-models-btn" class="secondary-btn" type="button">Refresh</button>
+                </div>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Translation Model ID</span>
+                <input
+                  id="custom-translate-model-input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="e.g. qwen3.5:9b"
+                />
+              </label>
+
+              <label class="field">
+                <span class="field-label">Translation API Key / Token (optional)</span>
+                <div class="input-row">
+                  <input
+                    id="custom-translate-api-key-input"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Optional token"
+                  />
+                  <button id="toggle-translate-key-btn" class="icon-btn" type="button" title="Show/hide Token">
+                    Show
+                  </button>
+                </div>
+                <p id="custom-translate-http-token-warning" class="field-warning hidden" role="status">
+                  Warning: Bearer token will be sent unencrypted over plain HTTP to a non-localhost host. Use HTTPS (e.g., Tailscale HTTPS) when possible.
+                </p>
+              </label>
+
+              <p class="field-hint">
+                Pairs Whisper ASR with a fast text LLM via <code>/chat/completions</code> with thinking disabled (<code>think: false</code> + <code>reasoning_effort: "none"</code>). Leave blank to disable.
+              </p>
+            </div>
+          </details>
+
           <p class="field-hint">
             Supports <strong>audio-capable multimodal LLMs</strong>
             (<code>/chat/completions</code> with <code>input_audio</code>) and
             <strong>Whisper ASR servers</strong> (<code>/audio/transcriptions</code> &amp;
             <code>/audio/translations</code>, e.g., MLX Whisper / <code>whisper.cpp</code>).
-            Chrome requests host access only for this origin on demand.
+            Chrome requests host access only for configured origins on demand.
           </p>
         </div>
       </section>

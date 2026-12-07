@@ -3,8 +3,11 @@ import {
   AUDIO_CONFIG,
   normalizeSourceLang,
   normalizeTargetLang,
+  SOURCE_LANG_CONFIG,
+  TARGET_LANG_CONFIG,
 } from '../shared/constants';
 import {validateEndpointBaseUrl} from '../shared/endpoint-url';
+import type {SourceLang, TargetLang} from '../shared/types';
 import {
   buildSubtitleSystemInstruction,
   buildSubtitleUserPrompt,
@@ -26,6 +29,9 @@ export interface OpenAICompatibleProviderConfig {
   baseUrl: string;
   modelId: string;
   apiKey?: string;
+  translateBaseUrl?: string;
+  translateModelId?: string;
+  translateApiKey?: string;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
 }
@@ -110,6 +116,122 @@ function extractMessageText(
   return '';
 }
 
+function stripThinkTags(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+function parseTranslatedTextResponse(rawText: string): string {
+  let cleaned = stripThinkTags(rawText);
+  if (!cleaned) return '';
+
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+  }
+
+  const extractFromObj = (obj: unknown): string | null => {
+    if (!obj || typeof obj !== 'object') return null;
+    const rec = obj as Record<string, unknown>;
+    if (typeof rec.translated_text === 'string') {
+      return rec.translated_text.trim();
+    }
+    if (typeof rec.translatedText === 'string') {
+      return rec.translatedText.trim();
+    }
+    if (typeof rec.translation === 'string') {
+      return rec.translation.trim();
+    }
+    return null;
+  };
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    const extracted = extractFromObj(parsed);
+    if (extracted !== null) return extracted;
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        const parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+        const extracted = extractFromObj(parsed);
+        if (extracted !== null) return extracted;
+      } catch {
+        // Fall through to plain-text fallback
+      }
+    }
+  }
+
+  // If the model returned plain translated text (e.g. without JSON wrapper), use it cleanly
+  if (!cleaned.startsWith('{') && !cleaned.startsWith('[')) {
+    return cleaned;
+  }
+
+  throw new ProviderError(
+    'PARSE_ERROR',
+    'Failed to parse translation LLM JSON response',
+    undefined,
+    false,
+  );
+}
+
+function buildTextTranslationSystemPrompt(
+  rawSourceLang: SourceLang,
+  rawTargetLang: TargetLang,
+  detectedLang?: string,
+): string {
+  const sourceLang = normalizeSourceLang(rawSourceLang);
+  const targetName =
+    TARGET_LANG_CONFIG[normalizeTargetLang(rawTargetLang)].name;
+  const sourceHint =
+    sourceLang !== 'auto'
+      ? ` from ${SOURCE_LANG_CONFIG[sourceLang].name}`
+      : detectedLang
+        ? ` (detected source language: ${detectedLang})`
+        : '';
+
+  return [
+    'You are a real-time subtitle translator for online videos.',
+    `Translate the provided spoken transcript${sourceHint} into natural, idiomatic ${targetName}.`,
+    'Rules:',
+    '1. Use any provided recent subtitle context ONLY to resolve pronouns, names, and split sentences; do NOT repeat previous lines.',
+    `2. If the transcript is already in ${targetName}, return it cleanly with minimal cleanup.`,
+    '3. Keep subtitles concise and readable for video viewing (no explanations, no markdown, no notes).',
+    '4. Return ONLY a valid JSON object matching: {"translated_text": string}.',
+  ].join('\n');
+}
+
+function buildTextTranslationUserPrompt(
+  sourceText: string,
+  rawTargetLang: TargetLang,
+  contextPrompt?: string,
+): string {
+  const targetName =
+    TARGET_LANG_CONFIG[normalizeTargetLang(rawTargetLang)].name;
+  const body = `Translate this subtitle line into ${targetName}:\n${sourceText}`;
+  if (contextPrompt && contextPrompt.trim().length > 0) {
+    return `${contextPrompt.trim()}\n\n${body}`;
+  }
+  return body;
+}
+
+function isSameLanguageAsTarget(
+  detectedLang: string | undefined,
+  targetLang: TargetLang,
+): boolean {
+  if (!detectedLang) return false;
+  const code = detectedLang.toLowerCase();
+  if (targetLang === 'en') {
+    return code === 'en' || code.startsWith('en-');
+  }
+  if (targetLang === 'zh-CN') {
+    return code === 'zh' || code === 'zh-cn' || code === 'zh-hans';
+  }
+  return false;
+}
+
 function extractSelfHostedUsage(
   usage: OpenAIChatUsage | undefined,
 ): TokenUsage {
@@ -132,6 +254,10 @@ function extractSelfHostedUsage(
 
 function isResponseFormatError(message: string): boolean {
   return /\b(response_format|json_object)\b/i.test(message);
+}
+
+function isThinkingParamError(message: string): boolean {
+  return /\b(think|reasoning_effort|reasoning)\b/i.test(message);
 }
 
 function isVerboseJsonError(message: string): boolean {
@@ -231,17 +357,23 @@ function parseModelsList(data: OpenAIModelsResponse): ModelInfo[] {
  * OpenAI-compatible HTTP client implementing TranslatorProvider for locally deployed
  * models (localhost / 127.0.0.1) and known remote hosts (e.g., home Mac mini on LAN/Tailscale).
  *
- * Automatically supports both:
- * - Multimodal Chat Completions (`/chat/completions` with `input_audio` WAV payload)
- * - Whisper Audio ASR servers (`/audio/transcriptions` and `/audio/translations` via multipart WAV)
+ * Automatically supports:
+ * - Single-stage multimodal Chat Completions (`/chat/completions` with `input_audio`)
+ * - Whisper Audio ASR servers (`/audio/transcriptions` and `/audio/translations`)
+ * - Two-stage Whisper ASR -> Text Translation LLM (`/audio/transcriptions` + `/chat/completions`
+ *   with thinking disabled via `think: false` and `reasoning_effort: "none"`)
  */
 export class OpenAICompatibleProvider implements TranslatorProvider {
   private baseUrl: string;
   private modelId: string;
   private apiKey: string;
+  private translateBaseUrl: string;
+  private translateModelId: string;
+  private translateApiKey: string;
   private readonly timeoutMs: number;
   private readonly fetchFn: typeof fetch;
   private readonly unsupportedResponseFormatKeys = new Set<string>();
+  private readonly unsupportedThinkingDisableKeys = new Set<string>();
   private readonly unsupportedVerboseJsonKeys = new Set<string>();
   private readonly unsupportedTranslationsKeys = new Set<string>();
   private readonly resolvedEndpointModes = new Map<
@@ -253,13 +385,24 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     this.baseUrl = config.baseUrl;
     this.modelId = config.modelId.trim();
     this.apiKey = config.apiKey ?? '';
+    this.translateBaseUrl = config.translateBaseUrl ?? '';
+    this.translateModelId = (config.translateModelId ?? '').trim();
+    this.translateApiKey = config.translateApiKey ?? '';
     this.timeoutMs = config.timeoutMs ?? API_CONFIG.REQUEST_TIMEOUT_MS;
     this.fetchFn = config.fetchFn ?? ((...args) => globalThis.fetch(...args));
   }
 
   updateConfig(
     config: Partial<
-      Pick<OpenAICompatibleProviderConfig, 'baseUrl' | 'modelId' | 'apiKey'>
+      Pick<
+        OpenAICompatibleProviderConfig,
+        | 'baseUrl'
+        | 'modelId'
+        | 'apiKey'
+        | 'translateBaseUrl'
+        | 'translateModelId'
+        | 'translateApiKey'
+      >
     >,
   ): void {
     if (typeof config.baseUrl === 'string') {
@@ -270,6 +413,15 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
     if (typeof config.apiKey === 'string') {
       this.apiKey = config.apiKey;
+    }
+    if (typeof config.translateBaseUrl === 'string') {
+      this.translateBaseUrl = config.translateBaseUrl;
+    }
+    if (typeof config.translateModelId === 'string') {
+      this.translateModelId = config.translateModelId.trim();
+    }
+    if (typeof config.translateApiKey === 'string') {
+      this.translateApiKey = config.translateApiKey;
     }
   }
 
@@ -298,8 +450,18 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     return this.resolvedEndpointModes.get(this.getCacheKey(baseUrl, modelId));
   }
 
-  private getValidatedBaseUrl(): {normalizedUrl: string; hostLabel: string} {
-    const validation = validateEndpointBaseUrl(this.baseUrl);
+  hasTranslateEndpoint(): boolean {
+    return (
+      this.translateBaseUrl.trim().length > 0 &&
+      this.translateModelId.trim().length > 0
+    );
+  }
+
+  private getValidatedUrl(rawUrl: string): {
+    normalizedUrl: string;
+    hostLabel: string;
+  } {
+    const validation = validateEndpointBaseUrl(rawUrl);
     if (!validation.ok) {
       throw new ProviderError(
         'BAD_REQUEST',
@@ -316,12 +478,13 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
   private buildHeaders(
     includeJsonContentType: boolean,
+    apiKey: string = this.apiKey,
   ): Record<string, string> {
     const headers: Record<string, string> = {};
     if (includeJsonContentType) {
       headers['Content-Type'] = 'application/json';
     }
-    const token = this.apiKey.trim();
+    const token = apiKey.trim();
     if (token.length > 0) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -338,7 +501,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     request: TranslateAudioRequest,
     probeOnly: boolean,
   ): Promise<TranslationResult> {
-    const {normalizedUrl, hostLabel} = this.getValidatedBaseUrl();
+    const {normalizedUrl, hostLabel} = this.getValidatedUrl(this.baseUrl);
     const currentModel = this.modelId.trim();
     if (!currentModel) {
       throw new ProviderError(
@@ -507,7 +670,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
     const sourceText = transcription.text;
     const detectedLang = transcription.detectedLang;
-    const usage = extractSelfHostedUsage(undefined);
+    let usage = extractSelfHostedUsage(undefined);
 
     if (!sourceText || transcription.isNoSpeech) {
       return {
@@ -520,10 +683,35 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
 
     let translatedText = '';
-    if (!probeOnly && targetLang === 'en') {
-      if (detectedLang === 'en') {
+    if (!probeOnly) {
+      if (isSameLanguageAsTarget(detectedLang, targetLang)) {
         translatedText = sourceText;
-      } else if (!this.unsupportedTranslationsKeys.has(cacheKey)) {
+      } else if (this.hasTranslateEndpoint()) {
+        try {
+          const llmRes = await this.translateTextWithLlm(
+            sourceText,
+            sourceLang,
+            targetLang,
+            detectedLang,
+            request.contextPrompt,
+            request.signal,
+          );
+          translatedText = llmRes.translatedText;
+          usage = llmRes.usage;
+        } catch (err) {
+          if (err instanceof ProviderError && err.code === 'AUTH_ERROR') {
+            throw err;
+          }
+          // Keep live transcription flowing if Stage-2 translation has a transient hiccup
+          console.warn(
+            `[Lang Sub] Stage-2 LLM translation fallback on ${this.translateBaseUrl}:`,
+            err,
+          );
+        }
+      } else if (
+        targetLang === 'en' &&
+        !this.unsupportedTranslationsKeys.has(cacheKey)
+      ) {
         try {
           const translation = await this.postWhisperEndpoint(
             `${normalizedBaseUrl}/audio/translations`,
@@ -540,7 +728,6 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
           if (err instanceof ProviderError && isEndpointMissingError(err)) {
             this.unsupportedTranslationsKeys.add(cacheKey);
           } else {
-            // Fall back to transcription-only if /audio/translations fails transiently
             console.warn(
               `[Lang Sub] Whisper /audio/translations fallback on ${hostLabel}:`,
               err,
@@ -558,6 +745,137 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
       usage,
       latencyMs: Math.max(0, Date.now() - startedAt),
     };
+  }
+
+  private async translateTextWithLlm(
+    sourceText: string,
+    sourceLang: SourceLang,
+    targetLang: TargetLang,
+    detectedLang: string | undefined,
+    contextPrompt: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<{translatedText: string; usage: TokenUsage}> {
+    const {normalizedUrl, hostLabel} = this.getValidatedUrl(
+      this.translateBaseUrl,
+    );
+    const modelId = this.translateModelId.trim();
+    if (!modelId) {
+      throw new ProviderError(
+        'BAD_REQUEST',
+        'Please configure a Translation Model ID.',
+        undefined,
+        false,
+      );
+    }
+
+    const cacheKey = `${normalizedUrl}::${modelId}`;
+    let includeThinkingDisable =
+      !this.unsupportedThinkingDisableKeys.has(cacheKey);
+    let includeResponseFormat =
+      !this.unsupportedResponseFormatKeys.has(cacheKey);
+
+    const send = async (
+      withThinkingDisable: boolean,
+      withResponseFormat: boolean,
+    ) => {
+      const payload: Record<string, unknown> = {
+        model: modelId,
+        temperature: 0.2,
+        messages: [
+          {
+            role: 'system',
+            content: buildTextTranslationSystemPrompt(
+              sourceLang,
+              targetLang,
+              detectedLang,
+            ),
+          },
+          {
+            role: 'user',
+            content: buildTextTranslationUserPrompt(
+              sourceText,
+              targetLang,
+              contextPrompt,
+            ),
+          },
+        ],
+      };
+
+      if (withThinkingDisable) {
+        // Send both: Ollama OpenAI-compat honors reasoning_effort: "none",
+        // while native Ollama / custom proxies may honor think: false.
+        payload.think = false;
+        payload.reasoning_effort = 'none';
+      }
+
+      if (withResponseFormat) {
+        payload.response_format = {type: 'json_object'};
+      }
+
+      const response = await fetchWithTimeout(
+        this.fetchFn,
+        `${normalizedUrl}/chat/completions`,
+        {
+          method: 'POST',
+          headers: this.buildHeaders(true, this.translateApiKey),
+          body: JSON.stringify(payload),
+        },
+        this.timeoutMs,
+        `Translation LLM (${hostLabel})`,
+        signal,
+      );
+
+      if (!response.ok) {
+        await this.throwHttpError(response, hostLabel);
+      }
+
+      let data: OpenAIChatCompletionResponse;
+      try {
+        data = (await response.json()) as OpenAIChatCompletionResponse;
+      } catch {
+        throw new ProviderError(
+          'PARSE_ERROR',
+          `Invalid JSON envelope from ${hostLabel}`,
+          response.status,
+          false,
+        );
+      }
+
+      const rawText = extractMessageText(data.choices?.[0]?.message?.content);
+      const translatedText = rawText
+        ? parseTranslatedTextResponse(rawText)
+        : '';
+      return {
+        translatedText,
+        usage: extractSelfHostedUsage(data.usage),
+      };
+    };
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await send(includeThinkingDisable, includeResponseFormat);
+      } catch (err) {
+        if (
+          err instanceof ProviderError &&
+          err.code === 'BAD_REQUEST' &&
+          (err.status === 400 || err.status === 422)
+        ) {
+          if (includeThinkingDisable && isThinkingParamError(err.message)) {
+            includeThinkingDisable = false;
+            this.unsupportedThinkingDisableKeys.add(cacheKey);
+            continue;
+          }
+          if (includeResponseFormat && isResponseFormatError(err.message)) {
+            includeResponseFormat = false;
+            this.unsupportedResponseFormatKeys.add(cacheKey);
+            continue;
+          }
+        }
+        throw err;
+      }
+    }
+
+    return await send(includeThinkingDisable, includeResponseFormat);
   }
 
   private async postWhisperEndpoint(
@@ -638,15 +956,19 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
   }
 
-  async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
-    const {normalizedUrl, hostLabel} = this.getValidatedBaseUrl();
+  private async listModelsFromUrl(
+    rawBaseUrl: string,
+    apiKey: string,
+    signal?: AbortSignal,
+  ): Promise<ModelInfo[]> {
+    const {normalizedUrl, hostLabel} = this.getValidatedUrl(rawBaseUrl);
     const url = `${normalizedUrl}/models`;
     const response = await fetchWithTimeout(
       this.fetchFn,
       url,
       {
         method: 'GET',
-        headers: this.buildHeaders(false),
+        headers: this.buildHeaders(false, apiKey),
       },
       this.timeoutMs,
       `Endpoint (${hostLabel})`,
@@ -670,6 +992,129 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
 
     return parseModelsList(data);
+  }
+
+  async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
+    return await this.listModelsFromUrl(this.baseUrl, this.apiKey, signal);
+  }
+
+  async listTranslateModels(signal?: AbortSignal): Promise<ModelInfo[]> {
+    return await this.listModelsFromUrl(
+      this.translateBaseUrl,
+      this.translateApiKey,
+      signal,
+    );
+  }
+
+  async testTranslateConnection(
+    signal?: AbortSignal,
+  ): Promise<{ok: boolean; error?: string}> {
+    const validation = validateEndpointBaseUrl(this.translateBaseUrl);
+    if (!validation.ok) {
+      return {ok: false, error: validation.error};
+    }
+
+    const {normalizedUrl, hostLabel} = validation;
+    const url = `${normalizedUrl}/models`;
+    try {
+      const response = await fetchWithTimeout(
+        this.fetchFn,
+        url,
+        {
+          method: 'GET',
+          headers: this.buildHeaders(false, this.translateApiKey),
+        },
+        this.timeoutMs,
+        `Translation LLM (${hostLabel})`,
+        signal,
+      );
+
+      if (response.ok) {
+        let models: ModelInfo[] = [];
+        try {
+          const data = (await response.json()) as OpenAIModelsResponse;
+          models = parseModelsList(data);
+        } catch {
+          models = [];
+        }
+
+        const configuredModel = this.translateModelId.trim();
+        if (
+          configuredModel.length > 0 &&
+          models.length > 0 &&
+          !models.some(m => m.id === configuredModel)
+        ) {
+          return {
+            ok: false,
+            error: `Connected to ${hostLabel}, but translation model "${configuredModel}" was not found. Click Refresh to load available models.`,
+          };
+        }
+
+        if (configuredModel.length > 0) {
+          try {
+            const probe = await this.translateTextWithLlm(
+              'Hello',
+              'auto',
+              'zh-CN',
+              'en',
+              undefined,
+              signal,
+            );
+            if (!probe.translatedText) {
+              return {
+                ok: false,
+                error: `Connected to ${hostLabel}, but "${configuredModel}" returned an empty translation.`,
+              };
+            }
+          } catch (probeErr) {
+            return {
+              ok: false,
+              error:
+                probeErr instanceof Error
+                  ? probeErr.message
+                  : `Translation test failed on ${hostLabel}.`,
+            };
+          }
+        }
+
+        return {ok: true};
+      }
+
+      if (response.status === 401 || response.status === 403) {
+        return {
+          ok: false,
+          error:
+            'Translation LLM authentication failed (HTTP 401/403). Check your API Key / Bearer Token.',
+        };
+      }
+      if (response.status === 404) {
+        return {
+          ok: false,
+          error: `Endpoint /models not found on ${hostLabel} (HTTP 404). Verify the Base URL (e.g., include /v1).`,
+        };
+      }
+      return {
+        ok: false,
+        error: `Translation host ${hostLabel} returned HTTP ${response.status}.`,
+      };
+    } catch (err) {
+      if (err instanceof ProviderError) {
+        if (err.code === 'NETWORK_ERROR') {
+          return {
+            ok: false,
+            error: `Cannot reach translation host ${hostLabel}. Verify the server is running and reachable on your network.`,
+          };
+        }
+        return {ok: false, error: err.message};
+      }
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : `Failed to connect to ${hostLabel}.`,
+      };
+    }
   }
 
   async testConnection(

@@ -142,16 +142,20 @@ async function handleStartCapture(
     }
 
     if (settings.providerType === 'openai-compatible') {
-      const permitted = await hasOriginPermission(settings.customBaseUrl);
-      if (!permitted) {
-        const urlCheck = validateEndpointBaseUrl(settings.customBaseUrl);
-        const originLabel = urlCheck.ok
-          ? urlCheck.originPattern
-          : settings.customBaseUrl;
-        return {
-          ok: false,
-          error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
-        };
+      const urlsToCheck = [settings.customBaseUrl];
+      if (settings.customTranslateBaseUrl.trim()) {
+        urlsToCheck.push(settings.customTranslateBaseUrl);
+      }
+      for (const rawUrl of urlsToCheck) {
+        const permitted = await hasOriginPermission(rawUrl);
+        if (!permitted) {
+          const urlCheck = validateEndpointBaseUrl(rawUrl);
+          const originLabel = urlCheck.ok ? urlCheck.originPattern : rawUrl;
+          return {
+            ok: false,
+            error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
+          };
+        }
       }
     }
 
@@ -286,6 +290,11 @@ async function handleSettingsUpdated(
         let permitted = true;
         if (validation.ok && updated.providerType === 'openai-compatible') {
           permitted = await hasOriginPermission(updated.customBaseUrl);
+          if (permitted && updated.customTranslateBaseUrl.trim()) {
+            permitted = await hasOriginPermission(
+              updated.customTranslateBaseUrl,
+            );
+          }
         }
         if (!validation.ok || !permitted) {
           // Never swap/mutate the active provider to an invalid or unpermitted endpoint mid-capture

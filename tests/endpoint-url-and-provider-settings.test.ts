@@ -10,6 +10,7 @@ import {DEFAULT_SETTINGS, normalizeProviderType} from '../src/shared/constants';
 import {
   hasOriginPermission,
   requestOriginPermission,
+  requestOriginPermissions,
   validateEndpointBaseUrl,
 } from '../src/shared/endpoint-url';
 import {mergeSettings} from '../src/shared/storage';
@@ -116,6 +117,37 @@ describe('chrome.permissions origin helpers', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain('http://192.168.1.42/*');
   });
+
+  it('deduplicates port-free origin patterns across multiple URLs in requestOriginPermissions', async () => {
+    const request = vi.fn().mockResolvedValue(true);
+    (globalThis as unknown as {chrome?: unknown}).chrome = {
+      permissions: {request},
+    };
+
+    const sameHost = await requestOriginPermissions([
+      'http://macmini.local:8000/v1',
+      'http://macmini.local:11434/v1',
+    ]);
+    expect(sameHost).toEqual({
+      ok: true,
+      originPatterns: ['http://macmini.local/*'],
+    });
+    expect(request).toHaveBeenLastCalledWith({
+      origins: ['http://macmini.local/*'],
+    });
+
+    const twoHosts = await requestOriginPermissions([
+      'http://macmini.local:8000/v1',
+      'http://localhost:11434/v1',
+    ]);
+    expect(twoHosts).toEqual({
+      ok: true,
+      originPatterns: ['http://macmini.local/*', 'http://localhost/*'],
+    });
+    expect(request).toHaveBeenLastCalledWith({
+      origins: ['http://macmini.local/*', 'http://localhost/*'],
+    });
+  });
 });
 
 describe('provider settings normalization & factory', () => {
@@ -167,6 +199,33 @@ describe('provider settings normalization & factory', () => {
     expect(createTranslatorProvider(customValid)).toBeInstanceOf(
       OpenAICompatibleProvider,
     );
+
+    const partialStage2UrlOnly: ExtensionSettings = {
+      ...customValid,
+      customTranslateBaseUrl: 'http://macmini.local:11434/v1',
+      customTranslateModelId: '',
+    };
+    expect(validateProviderSettings(partialStage2UrlOnly).ok).toBe(false);
+
+    const partialStage2ModelOnly: ExtensionSettings = {
+      ...customValid,
+      customTranslateBaseUrl: '',
+      customTranslateModelId: 'qwen3.5:9b',
+    };
+    expect(validateProviderSettings(partialStage2ModelOnly).ok).toBe(false);
+
+    const fullTwoStage: ExtensionSettings = {
+      ...customValid,
+      customModelId: 'mlx-community/whisper-large-v3-turbo',
+      customTranslateBaseUrl: 'http://macmini.local:11434/v1',
+      customTranslateModelId: 'qwen3.5:9b',
+    };
+    expect(validateProviderSettings(fullTwoStage)).toEqual({ok: true});
+    const twoStageProvider = createTranslatorProvider(fullTwoStage);
+    expect(twoStageProvider).toBeInstanceOf(OpenAICompatibleProvider);
+    expect(
+      (twoStageProvider as OpenAICompatibleProvider).hasTranslateEndpoint(),
+    ).toBe(true);
   });
 
   it('guards live provider switching and config updates during active capture', () => {
