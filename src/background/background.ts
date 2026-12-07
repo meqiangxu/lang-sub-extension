@@ -1,4 +1,9 @@
+import {validateProviderSettings} from '../core/provider-factory';
 import {createEmptyUsage, createIdleSessionState} from '../shared/constants';
+import {
+  hasOriginPermission,
+  validateEndpointBaseUrl,
+} from '../shared/endpoint-url';
 import type {
   ActionResponse,
   RuntimeMessage,
@@ -124,11 +129,26 @@ async function handleStartCapture(
 ): Promise<ActionResponse> {
   return enqueueStateTask(async () => {
     const settings = await loadSettings();
-    if (!settings.apiKey.trim()) {
+    const validation = validateProviderSettings(settings);
+    if (!validation.ok) {
       return {
         ok: false,
-        error: 'Please enter your Gemini API Key before starting.',
+        error: validation.error,
       };
+    }
+
+    if (settings.providerType === 'openai-compatible') {
+      const permitted = await hasOriginPermission(settings.customBaseUrl);
+      if (!permitted) {
+        const urlCheck = validateEndpointBaseUrl(settings.customBaseUrl);
+        const originLabel = urlCheck.ok
+          ? urlCheck.originPattern
+          : settings.customBaseUrl;
+        return {
+          ok: false,
+          error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
+        };
+      }
     }
 
     const existing = await loadSessionState();

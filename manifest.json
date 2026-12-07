@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Live Video Subtitles",
   "version": "0.2.0",
-  "description": "Real-time multi-language video subtitles powered by Gemini API (BYOK).",
+  "description": "Real-time multi-language video subtitles powered by Gemini API (BYOK) or local / known-host models.",
   "permissions": [
     "tabCapture",
     "offscreen",
@@ -12,6 +12,10 @@
   ],
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js",

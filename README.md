@@ -5,9 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
 
-A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK — Bring Your Own Key)**.
+A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK)** or a **locally deployed / known-host OpenAI-compatible model** (e.g., running on `localhost` or a home Mac mini over LAN / Tailscale).
 
-No backend server required. Your Gemini API Key stays strictly in local browser storage (`chrome.storage.local`).
+No cloud proxy server required. Your API keys and endpoint settings stay strictly in local browser storage (`chrome.storage.local`).
 
 ---
 
@@ -15,10 +15,10 @@ No backend server required. Your Gemini API Key stays strictly in local browser 
 
 - **One-Click Tab Audio Capture**: Captures live audio from YouTube, Niconico, Bilibili, TVer, Abema, or any standard HTML5 video tab while looping audio straight back to your speakers (zero muting, zero echo).
 - **Zero-Drop Audio Pipeline**: `AudioWorklet` linear downsampling to 16kHz mono PCM + stateful RMS VAD (300ms pre-roll, 550ms hangover, 600ms transient click rejection, 6.5s low-energy hard-cut with 200ms overlap) + pure-JS WAV encoder.
-- **Structured Gemini Translation**: Uses `x-goog-api-key` header auth, JSON Schema structured output, sliding 4-turn text-only context for continuity, concurrency control (`maxConcurrency = 2`), out-of-order protection, and automatic `thinkingConfig` fallback across models.
+- **Structured Gemini & Self-Hosted Translation**: Supports both **Gemini Cloud API** (`x-goog-api-key` header auth, JSON Schema structured output, automatic `thinkingConfig` fallback) and **Local / Known-Host OpenAI-Compatible Endpoints** (`POST /chat/completions` with `input_audio` WAV payload, `GET /models` discovery, optional Bearer token, automatic `response_format` fallback, and `$0.00` self-hosted cost tracking).
 - **Fullscreen-Ready Shadow DOM Overlay**: Style-isolated floating pill with bilingual / translation-only modes, drag-to-reposition, hover controls (`A-` / `A+` / mode / hide), 8s silence auto-fade, `Alt+S` toggle, and automatic `fullscreenchange` re-parenting.
-- **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget.
-- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand instead of requesting `<all_urls>`.
+- **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget (showing `$0.00 (Self-hosted)` for local/known-host endpoints).
+- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only for your configured local or known host) instead of requesting `<all_urls>`.
 
 ---
 
@@ -45,7 +45,7 @@ See [tech_spec.md](tech_spec.md) for the full architecture and design specificat
 
 - **Node.js** 20+ (22 LTS recommended)
 - **Google Chrome** Desktop
-- A **Google AI Studio Gemini API Key**
+- Either a **Google AI Studio Gemini API Key** _or_ a **local / LAN OpenAI-compatible audio-capable model server** (e.g., MLX, vLLM, `llama.cpp`, Ollama, LM Studio on `localhost` or a home Mac mini)
 
 ### Build & Load Unpacked
 
@@ -66,7 +66,7 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a video tab, click the **Live Video Subtitles** toolbar icon, paste your Gemini API Key, click **Test**, choose your Source & Target languages (or leave Source on **Auto-detect**), and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key) or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:11434/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access and load models), choose your Source & Target languages, and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 

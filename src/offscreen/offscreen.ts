@@ -1,5 +1,11 @@
 import {ContextBuffer} from '../core/context-buffer';
-import {GeminiProvider, ProviderError} from '../core/gemini-provider';
+import {GeminiProvider} from '../core/gemini-provider';
+import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
+import {createTranslatorProvider} from '../core/provider-factory';
+import {
+  ProviderError,
+  type TranslatorProvider,
+} from '../core/translator-provider';
 import {type AudioChunk, VadChunker} from '../core/vad-chunker';
 import {encodeWavBase64} from '../core/wav-encoder';
 import {API_CONFIG, AUDIO_CONFIG, createEmptyUsage} from '../shared/constants';
@@ -28,7 +34,7 @@ let workletNode: AudioWorkletNode | null = null;
 
 let vadChunker: VadChunker | null = null;
 let contextBuffer = new ContextBuffer(API_CONFIG.MAX_CONTEXT_ITEMS);
-let provider: GeminiProvider | null = null;
+let provider: TranslatorProvider | null = null;
 
 let nextSeq = 0;
 let lastRenderedSeq = 0;
@@ -261,7 +267,7 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         await cleanupResources();
         activeTabId = failedTabId;
         broadcastStatus('error', {
-          errorMessage: 'Invalid API Key or Permission Denied',
+          errorMessage: err.message || 'Invalid API Key or Permission Denied',
         });
         activeTabId = null;
         return;
@@ -278,6 +284,11 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         currentStatusBadge = 'Rate limited, retrying...';
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
         return;
+      }
+
+      if (err.code === 'BAD_REQUEST') {
+        currentStatusBadge = err.message.slice(0, 96);
+        broadcastStatus('capturing', {statusBadge: currentStatusBadge});
       }
 
       // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
@@ -352,9 +363,7 @@ async function startCapture(
       sampleRate: AUDIO_CONFIG.TARGET_SAMPLE_RATE,
       rmsThreshold: settings.vadThreshold,
     });
-    provider = new GeminiProvider({
-      apiKey: settings.apiKey,
-      modelId: settings.modelId,
+    provider = createTranslatorProvider(settings, {
       timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
     });
     isCapturing = true;
@@ -403,6 +412,7 @@ async function stopCapture(): Promise<ActionResponse> {
 
 function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (!currentSettings) return;
+  const prevProviderType = currentSettings.providerType;
   const prevSourceLang = currentSettings.sourceLang;
   const prevTargetLang = currentSettings.targetLang;
   currentSettings = {
@@ -417,14 +427,31 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
   if (typeof partial.vadThreshold === 'number' && vadChunker) {
     vadChunker.setThreshold(partial.vadThreshold);
   }
-  if (
-    provider &&
-    (partial.apiKey !== undefined || partial.modelId !== undefined)
-  ) {
-    provider.updateConfig({
-      apiKey: partial.apiKey,
-      modelId: partial.modelId,
-    });
+  if (provider) {
+    if (currentSettings.providerType !== prevProviderType) {
+      provider = createTranslatorProvider(currentSettings, {
+        timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
+      });
+    } else if (
+      provider instanceof GeminiProvider &&
+      (partial.apiKey !== undefined || partial.modelId !== undefined)
+    ) {
+      provider.updateConfig({
+        apiKey: partial.apiKey,
+        modelId: partial.modelId,
+      });
+    } else if (
+      provider instanceof OpenAICompatibleProvider &&
+      (partial.customBaseUrl !== undefined ||
+        partial.customApiKey !== undefined ||
+        partial.customModelId !== undefined)
+    ) {
+      provider.updateConfig({
+        baseUrl: partial.customBaseUrl,
+        apiKey: partial.customApiKey,
+        modelId: partial.customModelId,
+      });
+    }
   }
   if (
     currentSettings.sourceLang !== prevSourceLang ||
