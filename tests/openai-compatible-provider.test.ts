@@ -682,6 +682,126 @@ describe('openai-compatible-provider', () => {
     expect(liveRes.detectedLang).toBe('ja');
   });
 
+  it('falls back to Whisper even when the host label contains the word "model"', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
+      .mockResolvedValueOnce(
+        jsonResponse({text: 'こんにちは', language: 'ja'}),
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://model-box.local:8000/v1',
+      modelId: 'whisper-1',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'http://model-box.local:8000/v1/audio/transcriptions',
+    );
+    expect(provider.getEndpointMode()).toBe('whisper-audio');
+    expect(result.sourceText).toBe('こんにちは');
+  });
+
+  it('does not fall back to Whisper when /chat/completions reports a missing model', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {error: {message: 'The model `foo` does not exist.'}},
+          404,
+        ),
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8000/v1',
+      modelId: 'foo',
+      fetchFn: fetchMock,
+    });
+
+    await expect(
+      provider.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 2,
+        sourceLang: 'auto',
+        targetLang: 'zh-CN',
+      }),
+    ).rejects.toThrow(/Model not found/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(provider.getEndpointMode()).toBeUndefined();
+  });
+
+  it('reports a combined error when neither /chat/completions nor /audio/transcriptions exists', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
+      .mockResolvedValueOnce(jsonResponse({detail: 'Method Not Allowed'}, 405));
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8000',
+      modelId: 'whisper-1',
+      fetchFn: fetchMock,
+    });
+
+    await expect(
+      provider.translateAudio({
+        audioBase64: 'UklGRg==',
+        mimeType: 'audio/wav',
+        audioDurationSec: 2,
+        sourceLang: 'auto',
+        targetLang: 'zh-CN',
+      }),
+    ).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      status: 405,
+      message: expect.stringContaining(
+        'Neither /chat/completions (HTTP 404) nor /audio/transcriptions (HTTP 405)',
+      ),
+    });
+    expect(provider.getEndpointMode()).toBeUndefined();
+  });
+
+  it('reuses one decoded audio Blob across Whisper transcription and translation requests', async () => {
+    const atobSpy = vi.spyOn(globalThis, 'atob');
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
+      .mockResolvedValueOnce(jsonResponse({text: 'Bonjour', language: 'fr'}))
+      .mockResolvedValueOnce(jsonResponse({text: 'Hello'}));
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://localhost:8000/v1',
+      modelId: 'whisper-1',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'en',
+    });
+
+    expect(result.translatedText).toBe('Hello');
+    expect(atobSpy).toHaveBeenCalledTimes(1);
+    const file1 = (fetchMock.mock.calls[1][1]?.body as FormData).get('file');
+    const file2 = (fetchMock.mock.calls[2][1]?.body as FormData).get('file');
+    expect(file1).toBeInstanceOf(Blob);
+    expect((file1 as Blob).size).toBe((file2 as Blob).size);
+    atobSpy.mockRestore();
+  });
+
   it('suppresses Whisper no-speech hallucinations and falls back from verbose_json to json', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

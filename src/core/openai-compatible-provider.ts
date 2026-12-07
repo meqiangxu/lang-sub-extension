@@ -138,11 +138,23 @@ function isVerboseJsonError(message: string): boolean {
   return /\b(response_format|verbose_json)\b/i.test(message);
 }
 
-function isEndpointMissingError(err: ProviderError): boolean {
-  return (
-    (err.status === 404 || err.status === 405 || err.status === 501) &&
-    !/\bmodel\b/i.test(err.message)
-  );
+/**
+ * HTTP 404/405/501 error that records whether the server reported a missing model (from the
+ * response body) versus a missing/unimplemented endpoint route.
+ */
+class NotFoundProviderError extends ProviderError {
+  constructor(
+    message: string,
+    status: number,
+    readonly isModelNotFound: boolean,
+  ) {
+    super('BAD_REQUEST', message, status, false);
+    this.name = 'NotFoundProviderError';
+  }
+}
+
+function isEndpointMissingError(err: unknown): boolean {
+  return err instanceof NotFoundProviderError && !err.isModelNotFound;
 }
 
 function decodeBase64ToBytes(base64: string): Uint8Array {
@@ -387,8 +399,13 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
       this.resolvedEndpointModes.set(cacheKey, 'chat-completions');
       return chatRes;
     } catch (err) {
-      if (err instanceof ProviderError && isEndpointMissingError(err)) {
-        const whisperRes = await this.executeWhisperAudio(
+      if (!isEndpointMissingError(err)) {
+        throw err;
+      }
+      const chatStatus = (err as ProviderError).status;
+      let whisperRes: TranslationResult;
+      try {
+        whisperRes = await this.executeWhisperAudio(
           request,
           normalizedUrl,
           hostLabel,
@@ -397,10 +414,20 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
           startedAt,
           probeOnly,
         );
-        this.resolvedEndpointModes.set(cacheKey, 'whisper-audio');
-        return whisperRes;
+      } catch (whisperErr) {
+        if (isEndpointMissingError(whisperErr)) {
+          const whisperStatus = (whisperErr as ProviderError).status;
+          throw new ProviderError(
+            'BAD_REQUEST',
+            `Neither /chat/completions (HTTP ${chatStatus}) nor /audio/transcriptions (HTTP ${whisperStatus}) is available on ${hostLabel}. Verify the Base URL (e.g., include /v1).`,
+            whisperStatus,
+            false,
+          );
+        }
+        throw whisperErr;
       }
-      throw err;
+      this.resolvedEndpointModes.set(cacheKey, 'whisper-audio');
+      return whisperRes;
     }
   }
 
@@ -460,10 +487,16 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
   ): Promise<TranslationResult> {
     const sourceLang = normalizeSourceLang(request.sourceLang);
     const targetLang = normalizeTargetLang(request.targetLang);
+    // Decode the base64 WAV once and reuse the Blob across all Whisper requests for this chunk
+    const audioBlob = new Blob(
+      [decodeBase64ToBytes(request.audioBase64).buffer as ArrayBuffer],
+      {type: request.mimeType},
+    );
 
     const transcription = await this.postWhisperEndpoint(
       `${normalizedBaseUrl}/audio/transcriptions`,
       request,
+      audioBlob,
       hostLabel,
       modelId,
       cacheKey,
@@ -496,6 +529,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
           const translation = await this.postWhisperEndpoint(
             `${normalizedBaseUrl}/audio/translations`,
             request,
+            audioBlob,
             hostLabel,
             modelId,
             cacheKey,
@@ -505,7 +539,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
             translatedText = translation.text;
           }
         } catch (err) {
-          if (err instanceof ProviderError && isEndpointMissingError(err)) {
+          if (isEndpointMissingError(err)) {
             this.unsupportedTranslationsKeys.add(cacheKey);
           } else {
             // Fall back to transcription-only if /audio/translations fails transiently
@@ -531,6 +565,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
   private async postWhisperEndpoint(
     url: string,
     request: TranslateAudioRequest,
+    audioBlob: Blob,
     hostLabel: string,
     modelId: string,
     cacheKey: string,
@@ -538,12 +573,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
   ): Promise<{text: string; detectedLang?: string; isNoSpeech: boolean}> {
     const send = async (useVerboseJson: boolean) => {
       const form = new FormData();
-      const audioBytes = decodeBase64ToBytes(request.audioBase64);
-      form.append(
-        'file',
-        new Blob([audioBytes.buffer as ArrayBuffer], {type: request.mimeType}),
-        'audio.wav',
-      );
+      form.append('file', audioBlob, 'audio.wav');
       form.append('model', modelId);
       form.append('response_format', useVerboseJson ? 'verbose_json' : 'json');
       form.append('temperature', '0');
@@ -890,15 +920,15 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
 
     if (status === 404 || status === 405 || status === 501) {
+      // Classify from the response body only (never the host label, which may contain "model")
       const isModelNotFound = /\bmodel\b/i.test(bodyText);
       const prefix = isModelNotFound
         ? `Model not found on ${hostLabel}`
         : `Endpoint not found on ${hostLabel}`;
-      throw new ProviderError(
-        'BAD_REQUEST',
+      throw new NotFoundProviderError(
         `${prefix} (${status}): ${bodyText.slice(0, 200)}`,
         status,
-        false,
+        isModelNotFound,
       );
     }
 
