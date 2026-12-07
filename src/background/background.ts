@@ -17,8 +17,10 @@ import type {
 import {
   addMonthlyUsageDelta,
   loadMonthlyUsage,
+  loadOpenAIUnsupportedResponseFormatModels,
   loadSessionState,
   loadSettings,
+  recordOpenAIUnsupportedResponseFormatModel,
   resetSessionState,
   saveSessionState,
   saveSettings,
@@ -200,6 +202,9 @@ async function handleStartCapture(
     };
     await saveSessionState(capturingSession);
 
+    const openaiUnsupportedResponseFormatModels =
+      await loadOpenAIUnsupportedResponseFormatModels();
+
     let offscreenRes: ActionResponse | undefined;
     try {
       offscreenRes = (await chrome.runtime.sendMessage({
@@ -207,6 +212,7 @@ async function handleStartCapture(
         tabId,
         streamId,
         settings,
+        openaiUnsupportedResponseFormatModels,
       } satisfies RuntimeMessage)) as ActionResponse | undefined;
     } catch (err) {
       await closeOffscreenDocument();
@@ -430,6 +436,14 @@ chrome.runtime.onMessage.addListener(
         // Only handle status reports sent from Offscreen Document (not self-broadcasts)
         if (!sender.tab) {
           void handleStatusUpdateFromOffscreen(message);
+        }
+        return false;
+
+      case 'OPENAI_RESPONSE_FORMAT_UNSUPPORTED':
+        if (!sender.tab) {
+          void enqueueStateTask(() =>
+            recordOpenAIUnsupportedResponseFormatModel(message.modelId),
+          );
         }
         return false;
 

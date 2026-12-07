@@ -8,7 +8,10 @@ import {validateEndpointBaseUrl} from '../shared/endpoint-url';
 import {
   buildSubtitleSystemInstruction,
   buildSubtitleUserPrompt,
+  type ChatMessageContentPart,
+  extractChatMessageText,
   fetchWithTimeout,
+  isResponseFormatError,
   type ModelInfo,
   normalizeDetectedLang,
   parseStructuredSubtitleJson,
@@ -30,11 +33,6 @@ export interface OpenAICompatibleProviderConfig {
   fetchFn?: typeof fetch;
 }
 
-interface OpenAIChatContentPart {
-  type?: string;
-  text?: string;
-}
-
 interface OpenAIChatUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -46,7 +44,7 @@ interface OpenAIChatUsage {
 interface OpenAIChatCompletionResponse {
   choices?: Array<{
     message?: {
-      content?: string | OpenAIChatContentPart[] | null;
+      content?: string | ChatMessageContentPart[] | null;
     };
   }>;
   usage?: OpenAIChatUsage;
@@ -95,21 +93,6 @@ const WHISPER_LANGUAGE_NAME_TO_CODE: Record<string, string> = {
 
 const WHISPER_NO_SPEECH_THRESHOLD = 0.85;
 
-function extractMessageText(
-  content: string | OpenAIChatContentPart[] | null | undefined,
-): string {
-  if (typeof content === 'string') {
-    return content.trim();
-  }
-  if (Array.isArray(content)) {
-    return content
-      .map(part => (typeof part.text === 'string' ? part.text : ''))
-      .join('')
-      .trim();
-  }
-  return '';
-}
-
 function extractSelfHostedUsage(
   usage: OpenAIChatUsage | undefined,
 ): TokenUsage {
@@ -128,10 +111,6 @@ function extractSelfHostedUsage(
     // Self-hosted local / known-host endpoints incur $0 cloud API cost
     estimatedCostUsd: 0,
   };
-}
-
-function isResponseFormatError(message: string): boolean {
-  return /\b(response_format|json_object)\b/i.test(message);
 }
 
 function isVerboseJsonError(message: string): boolean {
@@ -874,7 +853,7 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
     const usage = extractSelfHostedUsage(data.usage);
     const latencyMs = Math.max(0, Date.now() - startedAt);
-    const rawText = extractMessageText(data.choices?.[0]?.message?.content);
+    const rawText = extractChatMessageText(data.choices?.[0]?.message?.content);
 
     if (!rawText) {
       return {

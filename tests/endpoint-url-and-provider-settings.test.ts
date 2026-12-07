@@ -19,7 +19,11 @@ import {
   requestOriginPermission,
   validateEndpointBaseUrl,
 } from '../src/shared/endpoint-url';
-import {mergeSettings} from '../src/shared/storage';
+import {
+  loadOpenAIUnsupportedResponseFormatModels,
+  mergeSettings,
+  recordOpenAIUnsupportedResponseFormatModel,
+} from '../src/shared/storage';
 import type {ExtensionSettings} from '../src/shared/types';
 
 describe('endpoint URL validation & MV3 match patterns', () => {
@@ -365,5 +369,49 @@ describe('provider settings normalization & factory', () => {
     );
     expect(openaiInPlace.changed).toBe(true);
     expect(openaiInPlace.provider).toBe(validOpenaiSwitch.provider);
+  });
+
+  it('persists and deduplicates unsupported OpenAI response_format model IDs and seeds OpenAIProvider', async () => {
+    const store: Record<string, unknown> = {};
+    (globalThis as unknown as {chrome?: unknown}).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({[key]: store[key]})),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(store, items);
+          }),
+        },
+      },
+    };
+
+    try {
+      expect(await loadOpenAIUnsupportedResponseFormatModels()).toEqual([]);
+
+      await recordOpenAIUnsupportedResponseFormatModel('  gpt-audio-custom  ');
+      await recordOpenAIUnsupportedResponseFormatModel('gpt-audio-custom');
+      await recordOpenAIUnsupportedResponseFormatModel('');
+      await recordOpenAIUnsupportedResponseFormatModel('gpt-4o-audio-preview');
+
+      const cached = await loadOpenAIUnsupportedResponseFormatModels();
+      expect(cached).toEqual(['gpt-audio-custom', 'gpt-4o-audio-preview']);
+
+      const provider = createTranslatorProvider(
+        {
+          ...DEFAULT_SETTINGS,
+          providerType: 'openai',
+          openaiApiKey: 'sk-test',
+          openaiModelId: 'gpt-audio-custom',
+        },
+        {openaiUnsupportedResponseFormatModels: cached},
+      );
+      expect(provider).toBeInstanceOf(OpenAIProvider);
+      expect(
+        (provider as OpenAIProvider).isResponseFormatUnsupported(
+          'gpt-audio-custom',
+        ),
+      ).toBe(true);
+    } finally {
+      delete (globalThis as unknown as {chrome?: unknown}).chrome;
+    }
   });
 });

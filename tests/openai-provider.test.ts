@@ -7,6 +7,7 @@ import {
 import {
   estimateOpenAICostUsd,
   getOpenAIPricingRates,
+  isKnownOpenAIPricingModel,
 } from '../src/shared/constants';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -125,6 +126,18 @@ describe('openai-provider', () => {
       (1000 / 1e6) * 32.0 + (500 / 1e6) * 2.5 + (200 / 1e6) * 10.0,
       10,
     );
+
+    expect(isKnownOpenAIPricingModel('gpt-audio-mini')).toBe(true);
+    expect(isKnownOpenAIPricingModel('gpt-4o-audio-preview-2025-06-03')).toBe(
+      true,
+    );
+    expect(isKnownOpenAIPricingModel('gpt-5-audio-custom')).toBe(false);
+    // Unknown custom models fall back conservatively to full `gpt-audio` rates
+    expect(getOpenAIPricingRates('gpt-5-audio-custom')).toEqual({
+      AUDIO_INPUT: 32.0,
+      TEXT_INPUT: 2.5,
+      TEXT_OUTPUT: 10.0,
+    });
   });
 
   it('falls back to audioDurationSec * 10 tokens when usage is absent', async () => {
@@ -249,10 +262,12 @@ describe('openai-provider', () => {
         }),
       );
 
+    const onUnsupported = vi.fn();
     const provider = new OpenAIProvider({
       apiKey: 'sk-test-key',
       modelId: 'gpt-4o-audio-preview',
       fetchFn: fetchMock,
+      onResponseFormatUnsupported: onUnsupported,
     });
 
     expect(provider.isResponseFormatUnsupported()).toBe(false);
@@ -267,6 +282,8 @@ describe('openai-provider', () => {
     expect(first.translatedText).toBe('谢谢');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(provider.isResponseFormatUnsupported()).toBe(true);
+    expect(onUnsupported).toHaveBeenCalledTimes(1);
+    expect(onUnsupported).toHaveBeenCalledWith('gpt-4o-audio-preview');
 
     const body1 = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     const body2 = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
@@ -284,6 +301,41 @@ describe('openai-provider', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const body3 = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
     expect(body3.response_format).toBeUndefined();
+
+    // A new provider instance seeded with persisted unsupported models skips response_format on request #1
+    const seededFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                is_speech: true,
+                source_text: 'こんにちは',
+                translated_text: '你好',
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    const seededProvider = new OpenAIProvider({
+      apiKey: 'sk-test-key',
+      modelId: 'gpt-4o-audio-preview',
+      fetchFn: seededFetch,
+      unsupportedResponseFormatModels: ['gpt-4o-audio-preview'],
+    });
+    expect(seededProvider.isResponseFormatUnsupported()).toBe(true);
+    const seededRes = await seededProvider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 1,
+      sourceLang: 'ja',
+      targetLang: 'zh-CN',
+    });
+    expect(seededRes.translatedText).toBe('你好');
+    expect(seededFetch).toHaveBeenCalledTimes(1);
+    const seededBody = JSON.parse(String(seededFetch.mock.calls[0][1]?.body));
+    expect(seededBody.response_format).toBeUndefined();
   });
 
   it('does not retry or poison response_format cache on unrelated HTTP 400 errors', async () => {
@@ -521,8 +573,12 @@ describe('openai-provider', () => {
         }),
       )
       .mockResolvedValueOnce(jsonResponse({id: 'gpt-audio-mini'}, 200))
+      .mockResolvedValueOnce(jsonResponse({id: 'gpt-4o'}, 200))
       .mockResolvedValueOnce(jsonResponse({error: {message: 'Not found'}}, 404))
-      .mockResolvedValueOnce(jsonResponse({error: {message: 'Denied'}}, 401));
+      .mockResolvedValueOnce(jsonResponse({error: {message: 'Denied'}}, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({error: {message: 'Endpoint not found'}}, 404),
+      );
 
     const provider = new OpenAIProvider({
       apiKey: 'sk-test-key',
@@ -539,6 +595,12 @@ describe('openai-provider', () => {
 
     expect(await provider.testConnection()).toEqual({ok: true});
 
+    provider.updateConfig({modelId: 'gpt-4o'});
+    const nonAudioCheck = await provider.testConnection();
+    expect(nonAudioCheck.ok).toBe(true);
+    expect(nonAudioCheck.warning).toContain('gpt-4o');
+    expect(nonAudioCheck.warning).toContain('audio');
+
     provider.updateConfig({modelId: 'gpt-audio-unknown'});
     const notFound = await provider.testConnection();
     expect(notFound.ok).toBe(false);
@@ -548,6 +610,13 @@ describe('openai-provider', () => {
     const unauthorized = await provider.testConnection();
     expect(unauthorized.ok).toBe(false);
     expect(unauthorized.error).toContain('Invalid OpenAI API Key');
+
+    // A 404 from GET /models must report endpoint not found rather than blaming the configured modelId
+    await expect(provider.listModels()).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      status: 404,
+      message: 'OpenAI API endpoint not found (404).',
+    });
   });
 
   it('stops capture cleanly on OpenAI insufficient_quota while backing off on transient rate limits', async () => {

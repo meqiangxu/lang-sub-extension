@@ -6,7 +6,10 @@ import {
 import {
   buildSubtitleSystemInstruction,
   buildSubtitleUserPrompt,
+  type ChatMessageContentPart,
+  extractChatMessageText,
   fetchWithTimeout,
+  isResponseFormatError,
   type ModelInfo,
   parseStructuredSubtitleJson,
   ProviderError,
@@ -22,11 +25,8 @@ export interface OpenAIProviderConfig {
   timeoutMs?: number;
   baseUrl?: string;
   fetchFn?: typeof fetch;
-}
-
-interface OpenAIChatContentPart {
-  type?: string;
-  text?: string;
+  unsupportedResponseFormatModels?: Iterable<string>;
+  onResponseFormatUnsupported?: (modelId: string) => void;
 }
 
 interface OpenAIChatUsage {
@@ -40,7 +40,7 @@ interface OpenAIChatUsage {
 interface OpenAIChatCompletionResponse {
   choices?: Array<{
     message?: {
-      content?: string | OpenAIChatContentPart[] | null;
+      content?: string | ChatMessageContentPart[] | null;
     };
   }>;
   usage?: OpenAIChatUsage;
@@ -53,26 +53,11 @@ interface OpenAIModelsListResponse {
   }>;
 }
 
-function extractMessageText(
-  content: string | OpenAIChatContentPart[] | null | undefined,
-): string {
-  if (typeof content === 'string') {
-    return content.trim();
-  }
-  if (Array.isArray(content)) {
-    return content
-      .map(part => (typeof part.text === 'string' ? part.text : ''))
-      .join('')
-      .trim();
-  }
-  return '';
-}
-
-function isResponseFormatError(message: string): boolean {
-  return /\b(response_format|json_object)\b/i.test(message);
-}
-
-function isAudioChatModelId(id: string): boolean {
+/**
+ * Returns whether an OpenAI model ID looks like an audio-capable Chat Completions model
+ * (excluding Realtime, Whisper/Transcribe, and TTS-only models).
+ */
+export function isAudioChatModelId(id: string): boolean {
   const lower = id.toLowerCase();
   if (!lower.includes('audio')) return false;
   if (
@@ -152,6 +137,7 @@ export class OpenAIProvider implements TranslatorProvider {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;
   private readonly unsupportedResponseFormatModels = new Set<string>();
+  private readonly onResponseFormatUnsupported?: (modelId: string) => void;
 
   constructor(config: OpenAIProviderConfig) {
     this.apiKey = config.apiKey;
@@ -162,6 +148,13 @@ export class OpenAIProvider implements TranslatorProvider {
       '',
     );
     this.fetchFn = config.fetchFn ?? ((...args) => globalThis.fetch(...args));
+    this.onResponseFormatUnsupported = config.onResponseFormatUnsupported;
+    for (const model of config.unsupportedResponseFormatModels ?? []) {
+      const trimmed = model.trim();
+      if (trimmed) {
+        this.unsupportedResponseFormatModels.add(trimmed);
+      }
+    }
   }
 
   updateConfig(
@@ -241,7 +234,10 @@ export class OpenAIProvider implements TranslatorProvider {
           false,
           startedAt,
         );
-        this.unsupportedResponseFormatModels.add(currentModel);
+        if (!this.unsupportedResponseFormatModels.has(currentModel)) {
+          this.unsupportedResponseFormatModels.add(currentModel);
+          this.onResponseFormatUnsupported?.(currentModel);
+        }
         return retryResult;
       }
       throw err;
@@ -272,7 +268,7 @@ export class OpenAIProvider implements TranslatorProvider {
     );
 
     if (!response.ok) {
-      await this.throwHttpError(response, this.modelId);
+      await this.throwHttpError(response);
     }
 
     let data: OpenAIModelsListResponse;
@@ -304,7 +300,7 @@ export class OpenAIProvider implements TranslatorProvider {
 
   async testConnection(
     signal?: AbortSignal,
-  ): Promise<{ok: boolean; error?: string}> {
+  ): Promise<{ok: boolean; error?: string; warning?: string}> {
     if (!this.apiKey.trim()) {
       return {ok: false, error: 'OpenAI API Key is empty.'};
     }
@@ -329,6 +325,12 @@ export class OpenAIProvider implements TranslatorProvider {
       );
 
       if (response.ok) {
+        if (!isAudioChatModelId(currentModel)) {
+          return {
+            ok: true,
+            warning: `Model "${currentModel}" may not support Chat Completions audio input. Select an audio model (e.g. gpt-audio-mini or gpt-audio) or click Refresh.`,
+          };
+        }
         return {ok: true};
       }
 
@@ -437,7 +439,7 @@ export class OpenAIProvider implements TranslatorProvider {
 
     const usage = extractUsage(data.usage, request.audioDurationSec, modelId);
     const latencyMs = Math.max(0, Date.now() - startedAt);
-    const rawText = extractMessageText(data.choices?.[0]?.message?.content);
+    const rawText = extractChatMessageText(data.choices?.[0]?.message?.content);
 
     if (!rawText) {
       return {
@@ -459,7 +461,7 @@ export class OpenAIProvider implements TranslatorProvider {
 
   private async throwHttpError(
     response: Response,
-    modelId: string,
+    modelId?: string,
   ): Promise<never> {
     const bodyText = await response.text().catch(() => '');
     const status = response.status;
@@ -494,7 +496,9 @@ export class OpenAIProvider implements TranslatorProvider {
     if (status === 404) {
       throw new ProviderError(
         'BAD_REQUEST',
-        `OpenAI model "${modelId}" not found (404).`,
+        modelId
+          ? `OpenAI model "${modelId}" not found (404).`
+          : 'OpenAI API endpoint not found (404).',
         status,
         false,
       );

@@ -6,6 +6,7 @@ import {
   createEmptyUsage,
   CUSTOM_ENDPOINT_PRESETS,
   DEFAULT_SETTINGS,
+  isKnownOpenAIPricingModel,
   MODEL_PRESETS,
   MONTHLY_BUDGET_REFERENCE_USD,
   normalizeProviderType,
@@ -458,6 +459,11 @@ function renderSessionUsage(usage: SessionUsage): void {
     usage.estimatedCostUsd === 0
   ) {
     els.sessionCostVal.textContent = '$0.00 (Self-hosted)';
+  } else if (
+    currentSettings.providerType === 'openai' &&
+    !isKnownOpenAIPricingModel(currentSettings.openaiModelId)
+  ) {
+    els.sessionCostVal.textContent = `~${formatUsd(usage.estimatedCostUsd)} (est.)`;
   } else {
     els.sessionCostVal.textContent = formatUsd(usage.estimatedCostUsd);
   }
@@ -798,16 +804,24 @@ async function handleTestOpenAIKey(): Promise<void> {
     const result = await provider.testConnection();
 
     if (result.ok) {
-      setKeyTestStatus('Key Valid ✓', 'ok');
+      if (result.warning) {
+        setKeyTestStatus('Key Valid ⚠', 'muted');
+        showStatusBadge(result.warning);
+      } else {
+        setKeyTestStatus('Key Valid ✓', 'ok');
+        showStatusBadge(null);
+      }
       showError(null);
     } else {
       setKeyTestStatus('Invalid', 'err');
+      showStatusBadge(null);
       showError(result.error ?? 'OpenAI API Key validation failed.');
     }
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : 'OpenAI API Key validation failed.';
     setKeyTestStatus('Invalid', 'err');
+    showStatusBadge(null);
     showError(msg);
   } finally {
     els.testOpenaiKeyBtn.disabled = false;
@@ -1090,14 +1104,18 @@ function bindEvents(): void {
       return;
     }
     els.openaiModelCustomInput.value = val;
-    void persistSettings({openaiModelId: val});
+    void persistSettings({openaiModelId: val}).then(() => {
+      renderSessionUsage(currentSession.usage);
+    });
   });
 
   els.openaiModelCustomInput.addEventListener('change', () => {
     const openaiModelId =
       els.openaiModelCustomInput.value.trim() || DEFAULT_SETTINGS.openaiModelId;
     renderOpenAIModelOptions(openaiModelId);
-    void persistSettings({openaiModelId});
+    void persistSettings({openaiModelId}).then(() => {
+      renderSessionUsage(currentSession.usage);
+    });
   });
 
   els.customBaseUrlInput.addEventListener('input', () => {

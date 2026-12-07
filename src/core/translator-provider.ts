@@ -42,7 +42,39 @@ export interface ModelInfo {
 export interface TranslatorProvider {
   translateAudio(request: TranslateAudioRequest): Promise<TranslationResult>;
   listModels?(signal?: AbortSignal): Promise<ModelInfo[]>;
-  testConnection?(signal?: AbortSignal): Promise<{ok: boolean; error?: string}>;
+  testConnection?(
+    signal?: AbortSignal,
+  ): Promise<{ok: boolean; error?: string; warning?: string}>;
+}
+
+export interface ChatMessageContentPart {
+  type?: string;
+  text?: string;
+}
+
+/**
+ * Extracts and trims plain text from OpenAI-style chat message content (string or content-part array).
+ */
+export function extractChatMessageText(
+  content: string | ChatMessageContentPart[] | null | undefined,
+): string {
+  if (typeof content === 'string') {
+    return content.trim();
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map(part => (typeof part.text === 'string' ? part.text : ''))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+/**
+ * Detects HTTP 400/422 error messages indicating the server rejected `response_format: json_object`.
+ */
+export function isResponseFormatError(message: string): boolean {
+  return /\b(response_format|json_object)\b/i.test(message);
 }
 
 export type ProviderErrorCode =

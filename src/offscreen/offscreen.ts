@@ -37,6 +37,26 @@ let workletNode: AudioWorkletNode | null = null;
 let vadChunker: VadChunker | null = null;
 let contextBuffer = new ContextBuffer(API_CONFIG.MAX_CONTEXT_ITEMS);
 let provider: TranslatorProvider | null = null;
+const cachedOpenAIUnsupportedResponseFormatModels = new Set<string>();
+
+function buildProviderFactoryOptions(): {
+  timeoutMs: number;
+  openaiUnsupportedResponseFormatModels: Set<string>;
+  onOpenAIResponseFormatUnsupported: (modelId: string) => void;
+} {
+  return {
+    timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
+    openaiUnsupportedResponseFormatModels:
+      cachedOpenAIUnsupportedResponseFormatModels,
+    onOpenAIResponseFormatUnsupported: (modelId: string) => {
+      cachedOpenAIUnsupportedResponseFormatModels.add(modelId);
+      sendRuntimeMessageSafe({
+        type: 'OPENAI_RESPONSE_FORMAT_UNSUPPORTED',
+        modelId,
+      });
+    },
+  };
+}
 
 let nextSeq = 0;
 let lastRenderedSeq = 0;
@@ -323,6 +343,7 @@ async function startCapture(
   tabId: number,
   streamId: string,
   settings: ExtensionSettings,
+  openaiUnsupportedResponseFormatModels?: string[],
 ): Promise<ActionResponse> {
   await cleanupResources();
 
@@ -375,9 +396,17 @@ async function startCapture(
       sampleRate: AUDIO_CONFIG.TARGET_SAMPLE_RATE,
       rmsThreshold: settings.vadThreshold,
     });
-    provider = createTranslatorProvider(settings, {
-      timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
-    });
+    cachedOpenAIUnsupportedResponseFormatModels.clear();
+    for (const modelId of openaiUnsupportedResponseFormatModels ?? []) {
+      const trimmed = modelId.trim();
+      if (trimmed) {
+        cachedOpenAIUnsupportedResponseFormatModels.add(trimmed);
+      }
+    }
+    provider = createTranslatorProvider(
+      settings,
+      buildProviderFactoryOptions(),
+    );
     isCapturing = true;
 
     worklet.port.onmessage = (event: MessageEvent<WorkletPcmMessage>) => {
@@ -446,7 +475,7 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
       prevProviderType,
       nextSettings,
       partial,
-      {timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS},
+      buildProviderFactoryOptions(),
     );
     if (result.changed) {
       provider = result.provider;
@@ -485,9 +514,12 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
 chrome.runtime.onMessage.addListener(
   (message: RuntimeMessage, _sender, sendResponse) => {
     if (message.type === 'OFFSCREEN_START') {
-      void startCapture(message.tabId, message.streamId, message.settings).then(
-        sendResponse,
-      );
+      void startCapture(
+        message.tabId,
+        message.streamId,
+        message.settings,
+        message.openaiUnsupportedResponseFormatModels,
+      ).then(sendResponse);
       return true;
     }
 

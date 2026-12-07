@@ -9,6 +9,8 @@ import type {TranslatorProvider} from './translator-provider';
 export interface ProviderFactoryOptions {
   timeoutMs?: number;
   fetchFn?: typeof fetch;
+  openaiUnsupportedResponseFormatModels?: Iterable<string>;
+  onOpenAIResponseFormatUnsupported?: (modelId: string) => void;
 }
 
 /**
@@ -96,6 +98,9 @@ export function createTranslatorProvider(
       modelId: settings.openaiModelId,
       timeoutMs,
       fetchFn,
+      unsupportedResponseFormatModels:
+        options?.openaiUnsupportedResponseFormatModels,
+      onResponseFormatUnsupported: options?.onOpenAIResponseFormatUnsupported,
     });
   }
 

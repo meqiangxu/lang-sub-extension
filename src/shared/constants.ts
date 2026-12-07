@@ -231,6 +231,7 @@ export const STORAGE_KEYS = {
   SETTINGS: 'lang_sub_settings',
   MONTHLY_USAGE: 'lang_sub_monthly_usage',
   SESSION_STATE: 'lang_sub_session_state',
+  OPENAI_UNSUPPORTED_RESPONSE_FORMAT: 'lang_sub_openai_no_response_format',
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {
@@ -287,6 +288,19 @@ export function estimateCostUsd(
   return audioCost + textInCost + textOutCost;
 }
 
+/**
+ * Returns whether the given OpenAI model ID matches a known audio pricing table entry.
+ */
+export function isKnownOpenAIPricingModel(modelId: string): boolean {
+  const normalized = modelId.trim().toLowerCase();
+  return (
+    normalized.startsWith('gpt-4o-mini-audio') ||
+    normalized.startsWith('gpt-4o-audio') ||
+    normalized.startsWith('gpt-audio-mini') ||
+    normalized.startsWith('gpt-audio')
+  );
+}
+
 export function getOpenAIPricingRates(modelId: string): TokenPricingRates {
   const normalized = modelId.trim().toLowerCase();
   if (normalized.startsWith('gpt-4o-mini-audio')) {
@@ -301,7 +315,8 @@ export function getOpenAIPricingRates(modelId: string): TokenPricingRates {
   if (normalized.startsWith('gpt-audio')) {
     return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio'];
   }
-  return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio-mini'];
+  // Fall back to the full-tier `gpt-audio` rate so unknown custom models do not understate cost
+  return OPENAI_MODEL_PRICING_USD_PER_MILLION['gpt-audio'];
 }
 
 export function estimateOpenAICostUsd(
