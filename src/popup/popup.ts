@@ -722,10 +722,23 @@ async function handleTestCustomEndpoint(): Promise<void> {
   const result = await provider.testConnection();
 
   if (result.ok) {
-    setKeyTestStatus('Connected ✓', 'ok');
+    if (provider.getEndpointMode() === 'whisper-audio') {
+      setKeyTestStatus('Whisper ASR ✓', 'ok');
+      if (currentSettings.targetLang !== 'en') {
+        showStatusBadge(
+          'Whisper ASR connected: shows live transcription for ZH. Switch Target to EN for Whisper translation, or use a multimodal audio LLM for ZH translation.',
+        );
+      } else {
+        showStatusBadge(null);
+      }
+    } else {
+      setKeyTestStatus('Connected ✓', 'ok');
+      showStatusBadge(null);
+    }
     showError(null);
   } else {
     setKeyTestStatus('Failed', 'err');
+    showStatusBadge(null);
     showError(result.error ?? 'Connection test failed.');
   }
 

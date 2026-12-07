@@ -1,10 +1,16 @@
-import {API_CONFIG, AUDIO_CONFIG} from '../shared/constants';
+import {
+  API_CONFIG,
+  AUDIO_CONFIG,
+  normalizeSourceLang,
+  normalizeTargetLang,
+} from '../shared/constants';
 import {validateEndpointBaseUrl} from '../shared/endpoint-url';
 import {
   buildSubtitleSystemInstruction,
   buildSubtitleUserPrompt,
   fetchWithTimeout,
   type ModelInfo,
+  normalizeDetectedLang,
   parseStructuredSubtitleJson,
   ProviderError,
   type TokenUsage,
@@ -13,6 +19,8 @@ import {
   type TranslatorProvider,
 } from './translator-provider';
 import {encodeWavBase64} from './wav-encoder';
+
+export type OpenAIAudioEndpointMode = 'chat-completions' | 'whisper-audio';
 
 export interface OpenAICompatibleProviderConfig {
   baseUrl: string;
@@ -44,6 +52,17 @@ interface OpenAIChatCompletionResponse {
   usage?: OpenAIChatUsage;
 }
 
+interface WhisperAudioSegment {
+  text?: string;
+  no_speech_prob?: number;
+}
+
+interface WhisperAudioResponse {
+  text?: string;
+  language?: string;
+  segments?: WhisperAudioSegment[];
+}
+
 interface OpenAIModelsResponse {
   data?: Array<{
     id?: string;
@@ -56,6 +75,25 @@ interface OpenAIModelsResponse {
     model?: string;
   }>;
 }
+
+const WHISPER_LANGUAGE_NAME_TO_CODE: Record<string, string> = {
+  japanese: 'ja',
+  korean: 'ko',
+  spanish: 'es',
+  french: 'fr',
+  german: 'de',
+  english: 'en',
+  chinese: 'zh',
+  mandarin: 'zh',
+  cantonese: 'yue',
+  portuguese: 'pt',
+  italian: 'it',
+  russian: 'ru',
+  arabic: 'ar',
+  hindi: 'hi',
+};
+
+const WHISPER_NO_SPEECH_THRESHOLD = 0.85;
 
 function extractMessageText(
   content: string | OpenAIChatContentPart[] | null | undefined,
@@ -96,11 +134,58 @@ function isResponseFormatError(message: string): boolean {
   return /\b(response_format|json_object)\b/i.test(message);
 }
 
+function isVerboseJsonError(message: string): boolean {
+  return /\b(response_format|verbose_json)\b/i.test(message);
+}
+
+function isWhisperModelName(modelId: string): boolean {
+  return /whisper/i.test(modelId);
+}
+
+function isEndpointMissingError(err: ProviderError): boolean {
+  return (
+    (err.status === 404 || err.status === 405 || err.status === 501) &&
+    !/\bmodel\b/i.test(err.message)
+  );
+}
+
+function decodeBase64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function normalizeWhisperLanguage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.trim().toLowerCase();
+  if (!cleaned) return undefined;
+  if (
+    Object.prototype.hasOwnProperty.call(WHISPER_LANGUAGE_NAME_TO_CODE, cleaned)
+  ) {
+    return WHISPER_LANGUAGE_NAME_TO_CODE[cleaned];
+  }
+  return normalizeDetectedLang(cleaned);
+}
+
+function isAllSegmentsNoSpeech(
+  segments: WhisperAudioSegment[] | undefined,
+): boolean {
+  if (!Array.isArray(segments) || segments.length === 0) return false;
+  return segments.every(
+    seg =>
+      typeof seg.no_speech_prob === 'number' &&
+      seg.no_speech_prob >= WHISPER_NO_SPEECH_THRESHOLD,
+  );
+}
+
 let cachedSilentProbeWavBase64: string | null = null;
 
 function getSilentProbeWavBase64(): string {
   if (cachedSilentProbeWavBase64 === null) {
-    // 100ms of 16kHz mono silence (~3.2 KB WAV) to verify server + model accept input_audio
+    // 100ms of 16kHz mono silence (~3.2 KB WAV) to verify server + model accept audio
     const sampleCount = Math.round(AUDIO_CONFIG.TARGET_SAMPLE_RATE * 0.1);
     cachedSilentProbeWavBase64 = encodeWavBase64(
       new Float32Array(sampleCount),
@@ -146,8 +231,9 @@ function parseModelsList(data: OpenAIModelsResponse): ModelInfo[] {
  * OpenAI-compatible HTTP client implementing TranslatorProvider for locally deployed
  * models (localhost / 127.0.0.1) and known remote hosts (e.g., home Mac mini on LAN/Tailscale).
  *
- * Uses `/chat/completions` with `input_audio` WAV payload, optional Bearer auth,
- * `/models` discovery, and automatic fallback if a server rejects `response_format`.
+ * Automatically supports both:
+ * - Multimodal Chat Completions (`/chat/completions` with `input_audio` WAV payload)
+ * - Whisper Audio ASR servers (`/audio/transcriptions` and `/audio/translations` via multipart WAV)
  */
 export class OpenAICompatibleProvider implements TranslatorProvider {
   private baseUrl: string;
@@ -156,6 +242,12 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
   private readonly timeoutMs: number;
   private readonly fetchFn: typeof fetch;
   private readonly unsupportedResponseFormatKeys = new Set<string>();
+  private readonly unsupportedVerboseJsonKeys = new Set<string>();
+  private readonly unsupportedTranslationsKeys = new Set<string>();
+  private readonly resolvedEndpointModes = new Map<
+    string,
+    OpenAIAudioEndpointMode
+  >();
 
   constructor(config: OpenAICompatibleProviderConfig) {
     this.baseUrl = config.baseUrl;
@@ -181,15 +273,29 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
     }
   }
 
+  private getCacheKey(
+    baseUrl: string = this.baseUrl,
+    modelId: string = this.modelId,
+  ): string {
+    const validated = validateEndpointBaseUrl(baseUrl);
+    const normalized = validated.ok ? validated.normalizedUrl : baseUrl.trim();
+    return `${normalized}::${modelId.trim()}`;
+  }
+
   isResponseFormatUnsupported(
     baseUrl: string = this.baseUrl,
     modelId: string = this.modelId,
   ): boolean {
-    const validated = validateEndpointBaseUrl(baseUrl);
-    const normalized = validated.ok ? validated.normalizedUrl : baseUrl.trim();
     return this.unsupportedResponseFormatKeys.has(
-      `${normalized}::${modelId.trim()}`,
+      this.getCacheKey(baseUrl, modelId),
     );
+  }
+
+  getEndpointMode(
+    baseUrl: string = this.baseUrl,
+    modelId: string = this.modelId,
+  ): OpenAIAudioEndpointMode | undefined {
+    return this.resolvedEndpointModes.get(this.getCacheKey(baseUrl, modelId));
   }
 
   private getValidatedBaseUrl(): {normalizedUrl: string; hostLabel: string} {
@@ -225,6 +331,13 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
   async translateAudio(
     request: TranslateAudioRequest,
   ): Promise<TranslationResult> {
+    return await this.translateAudioInternal(request, false);
+  }
+
+  private async translateAudioInternal(
+    request: TranslateAudioRequest,
+    probeOnly: boolean,
+  ): Promise<TranslationResult> {
     const {normalizedUrl, hostLabel} = this.getValidatedBaseUrl();
     const currentModel = this.modelId.trim();
     if (!currentModel) {
@@ -238,6 +351,99 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
     const startedAt = Date.now();
     const cacheKey = `${normalizedUrl}::${currentModel}`;
+    const cachedMode = this.resolvedEndpointModes.get(cacheKey);
+
+    if (cachedMode === 'whisper-audio') {
+      return await this.executeWhisperAudio(
+        request,
+        normalizedUrl,
+        hostLabel,
+        currentModel,
+        cacheKey,
+        startedAt,
+        probeOnly,
+      );
+    }
+
+    if (cachedMode === 'chat-completions') {
+      return await this.executeChatCompletionWithFallback(
+        request,
+        normalizedUrl,
+        hostLabel,
+        currentModel,
+        cacheKey,
+        startedAt,
+      );
+    }
+
+    // Auto-detect protocol on first call for this (baseUrl, modelId) pair
+    if (isWhisperModelName(currentModel)) {
+      try {
+        const whisperRes = await this.executeWhisperAudio(
+          request,
+          normalizedUrl,
+          hostLabel,
+          currentModel,
+          cacheKey,
+          startedAt,
+          probeOnly,
+        );
+        this.resolvedEndpointModes.set(cacheKey, 'whisper-audio');
+        return whisperRes;
+      } catch (err) {
+        if (err instanceof ProviderError && isEndpointMissingError(err)) {
+          const chatRes = await this.executeChatCompletionWithFallback(
+            request,
+            normalizedUrl,
+            hostLabel,
+            currentModel,
+            cacheKey,
+            startedAt,
+          );
+          this.resolvedEndpointModes.set(cacheKey, 'chat-completions');
+          return chatRes;
+        }
+        throw err;
+      }
+    }
+
+    try {
+      const chatRes = await this.executeChatCompletionWithFallback(
+        request,
+        normalizedUrl,
+        hostLabel,
+        currentModel,
+        cacheKey,
+        startedAt,
+      );
+      this.resolvedEndpointModes.set(cacheKey, 'chat-completions');
+      return chatRes;
+    } catch (err) {
+      if (err instanceof ProviderError && isEndpointMissingError(err)) {
+        const whisperRes = await this.executeWhisperAudio(
+          request,
+          normalizedUrl,
+          hostLabel,
+          currentModel,
+          cacheKey,
+          startedAt,
+          probeOnly,
+        );
+        this.resolvedEndpointModes.set(cacheKey, 'whisper-audio');
+        return whisperRes;
+      }
+      throw err;
+    }
+  }
+
+  private async executeChatCompletionWithFallback(
+    request: TranslateAudioRequest,
+    normalizedUrl: string,
+    hostLabel: string,
+    currentModel: string,
+    cacheKey: string,
+    startedAt: number,
+  ): Promise<TranslationResult> {
     const includeResponseFormat =
       !this.unsupportedResponseFormatKeys.has(cacheKey);
 
@@ -270,6 +476,163 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
         );
         this.unsupportedResponseFormatKeys.add(cacheKey);
         return retryResult;
+      }
+      throw err;
+    }
+  }
+
+  private async executeWhisperAudio(
+    request: TranslateAudioRequest,
+    normalizedBaseUrl: string,
+    hostLabel: string,
+    modelId: string,
+    cacheKey: string,
+    startedAt: number,
+    probeOnly: boolean,
+  ): Promise<TranslationResult> {
+    const sourceLang = normalizeSourceLang(request.sourceLang);
+    const targetLang = normalizeTargetLang(request.targetLang);
+
+    const transcription = await this.postWhisperEndpoint(
+      `${normalizedBaseUrl}/audio/transcriptions`,
+      request,
+      hostLabel,
+      modelId,
+      cacheKey,
+      {
+        language: sourceLang !== 'auto' ? sourceLang : undefined,
+        useVerboseJson: !this.unsupportedVerboseJsonKeys.has(cacheKey),
+      },
+    );
+
+    const sourceText = transcription.text;
+    const detectedLang = transcription.detectedLang;
+    const usage = extractSelfHostedUsage(undefined);
+
+    if (!sourceText || transcription.isNoSpeech) {
+      return {
+        isSpeech: false,
+        sourceText: '',
+        translatedText: '',
+        usage,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      };
+    }
+
+    let translatedText = '';
+    if (!probeOnly && targetLang === 'en') {
+      if (detectedLang === 'en') {
+        translatedText = sourceText;
+      } else if (!this.unsupportedTranslationsKeys.has(cacheKey)) {
+        try {
+          const translation = await this.postWhisperEndpoint(
+            `${normalizedBaseUrl}/audio/translations`,
+            request,
+            hostLabel,
+            modelId,
+            cacheKey,
+            {useVerboseJson: false},
+          );
+          if (translation.text) {
+            translatedText = translation.text;
+          }
+        } catch (err) {
+          if (err instanceof ProviderError && isEndpointMissingError(err)) {
+            this.unsupportedTranslationsKeys.add(cacheKey);
+          } else {
+            // Fall back to transcription-only if /audio/translations fails transiently
+            console.warn(
+              `[Lang Sub] Whisper /audio/translations fallback on ${hostLabel}:`,
+              err,
+            );
+          }
+        }
+      }
+    }
+
+    return {
+      isSpeech: true,
+      sourceText,
+      translatedText,
+      ...(detectedLang ? {detectedLang} : {}),
+      usage,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+    };
+  }
+
+  private async postWhisperEndpoint(
+    url: string,
+    request: TranslateAudioRequest,
+    hostLabel: string,
+    modelId: string,
+    cacheKey: string,
+    options: {language?: string; useVerboseJson: boolean},
+  ): Promise<{text: string; detectedLang?: string; isNoSpeech: boolean}> {
+    const send = async (useVerboseJson: boolean) => {
+      const form = new FormData();
+      const audioBytes = decodeBase64ToBytes(request.audioBase64);
+      form.append(
+        'file',
+        new Blob([audioBytes.buffer as ArrayBuffer], {type: request.mimeType}),
+        'audio.wav',
+      );
+      form.append('model', modelId);
+      form.append('response_format', useVerboseJson ? 'verbose_json' : 'json');
+      form.append('temperature', '0');
+      if (options.language) {
+        form.append('language', options.language);
+      }
+
+      const response = await fetchWithTimeout(
+        this.fetchFn,
+        url,
+        {
+          method: 'POST',
+          headers: this.buildHeaders(false),
+          body: form,
+        },
+        this.timeoutMs,
+        `Endpoint (${hostLabel})`,
+        request.signal,
+      );
+
+      if (!response.ok) {
+        await this.throwHttpError(response, hostLabel);
+      }
+
+      const rawText = await response.text();
+      let data: WhisperAudioResponse;
+      try {
+        data = JSON.parse(rawText) as WhisperAudioResponse;
+      } catch {
+        // Some lightweight Whisper servers return plain text directly
+        return {
+          text: rawText.trim(),
+          detectedLang: undefined,
+          isNoSpeech: false,
+        };
+      }
+
+      return {
+        text: typeof data.text === 'string' ? data.text.trim() : '',
+        detectedLang: normalizeWhisperLanguage(data.language),
+        isNoSpeech: isAllSegmentsNoSpeech(data.segments),
+      };
+    };
+
+    try {
+      return await send(options.useVerboseJson);
+    } catch (err) {
+      if (
+        options.useVerboseJson &&
+        err instanceof ProviderError &&
+        err.code === 'BAD_REQUEST' &&
+        (err.status === 400 || err.status === 422) &&
+        isVerboseJsonError(err.message)
+      ) {
+        const retryRes = await send(false);
+        this.unsupportedVerboseJsonKeys.add(cacheKey);
+        return retryRes;
       }
       throw err;
     }
@@ -357,20 +720,23 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
 
         if (configuredModel.length > 0 && options?.probeAudio !== false) {
           try {
-            await this.translateAudio({
-              audioBase64: getSilentProbeWavBase64(),
-              mimeType: 'audio/wav',
-              audioDurationSec: 0.1,
-              sourceLang: 'auto',
-              targetLang: 'en',
-              signal,
-            });
+            await this.translateAudioInternal(
+              {
+                audioBase64: getSilentProbeWavBase64(),
+                mimeType: 'audio/wav',
+                audioDurationSec: 0.1,
+                sourceLang: 'auto',
+                targetLang: 'en',
+                signal,
+              },
+              true,
+            );
           } catch (probeErr) {
             if (probeErr instanceof ProviderError) {
               if (probeErr.code === 'BAD_REQUEST') {
                 return {
                   ok: false,
-                  error: `Connected to ${hostLabel}, but "${configuredModel}" rejected audio input (input_audio). Ensure your server and model support multimodal audio input. (${probeErr.message})`,
+                  error: `Connected to ${hostLabel}, but "${configuredModel}" rejected audio input. Ensure your server supports /chat/completions (input_audio) or Whisper /audio/transcriptions. (${probeErr.message})`,
                 };
               }
               if (probeErr.code === 'PARSE_ERROR') {
@@ -555,10 +921,14 @@ export class OpenAICompatibleProvider implements TranslatorProvider {
       );
     }
 
-    if (status === 404) {
+    if (status === 404 || status === 405 || status === 501) {
+      const isModelNotFound = /\bmodel\b/i.test(bodyText);
+      const prefix = isModelNotFound
+        ? `Model not found on ${hostLabel}`
+        : `Endpoint not found on ${hostLabel}`;
       throw new ProviderError(
         'BAD_REQUEST',
-        `Endpoint or model not found on ${hostLabel} (404): ${bodyText.slice(0, 200)}`,
+        `${prefix} (${status}): ${bodyText.slice(0, 200)}`,
         status,
         false,
       );

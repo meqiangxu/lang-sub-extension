@@ -522,4 +522,164 @@ describe('openai-compatible-provider', () => {
     expect(unreachableRes.error).toContain('Cannot reach macmini.local:8080');
     expect(unreachableRes.error).not.toContain('CORS');
   });
+
+  it('uses Whisper /audio/transcriptions + /audio/translations for Whisper models and normalizes language names', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          task: 'transcribe',
+          language: 'japanese',
+          text: 'おはようございます',
+          segments: [{text: 'おはようございます', no_speech_prob: 0.05}],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          text: 'Good morning',
+        }),
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://100.69.180.62:8000/v1',
+      modelId: 'mlx-community/whisper-large-v3-turbo',
+      fetchFn: fetchMock,
+    });
+
+    const result = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'en',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://100.69.180.62:8000/v1/audio/transcriptions',
+    );
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'http://100.69.180.62:8000/v1/audio/translations',
+    );
+
+    const transcribeBody = fetchMock.mock.calls[0][1]?.body as FormData;
+    expect(transcribeBody).toBeInstanceOf(FormData);
+    expect(transcribeBody.get('model')).toBe(
+      'mlx-community/whisper-large-v3-turbo',
+    );
+    expect(transcribeBody.get('response_format')).toBe('verbose_json');
+    expect(transcribeBody.get('language')).toBeNull();
+    expect(transcribeBody.get('file')).toBeInstanceOf(Blob);
+
+    expect(provider.getEndpointMode()).toBe('whisper-audio');
+    expect(result.isSpeech).toBe(true);
+    expect(result.sourceText).toBe('おはようございます');
+    expect(result.translatedText).toBe('Good morning');
+    expect(result.detectedLang).toBe('ja');
+    expect(result.usage.estimatedCostUsd).toBe(0);
+  });
+
+  it('auto-falls back from /chat/completions 404 to Whisper /audio/transcriptions and supports testConnection probe', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [{id: 'custom-asr-alias'}],
+        }),
+      )
+      // /chat/completions returns FastAPI 404 Not Found
+      .mockResolvedValueOnce(jsonResponse({detail: 'Not Found'}, 404))
+      // Fallback /audio/transcriptions probe succeeds
+      .mockResolvedValueOnce(
+        jsonResponse({
+          task: 'transcribe',
+          language: 'en',
+          text: '',
+          segments: [{text: '', no_speech_prob: 0.95}],
+        }),
+      )
+      // Subsequent live call uses cached whisper-audio directly (skips /chat/completions)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          task: 'transcribe',
+          language: 'ja',
+          text: 'こんにちは',
+          segments: [{text: 'こんにちは', no_speech_prob: 0.02}],
+        }),
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://100.69.180.62:8000/v1',
+      modelId: 'custom-asr-alias',
+      fetchFn: fetchMock,
+    });
+
+    const testRes = await provider.testConnection();
+    expect(testRes).toEqual({ok: true});
+    expect(provider.getEndpointMode()).toBe('whisper-audio');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const liveRes = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'ja',
+      targetLang: 'zh-CN',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[3][0]).toBe(
+      'http://100.69.180.62:8000/v1/audio/transcriptions',
+    );
+    const liveForm = fetchMock.mock.calls[3][1]?.body as FormData;
+    expect(liveForm.get('language')).toBe('ja');
+    expect(liveRes.isSpeech).toBe(true);
+    expect(liveRes.sourceText).toBe('こんにちは');
+    expect(liveRes.translatedText).toBe('');
+    expect(liveRes.detectedLang).toBe('ja');
+  });
+
+  it('suppresses Whisper no-speech hallucinations and falls back from verbose_json to json', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({detail: 'verbose_json response_format unsupported'}, 422),
+      )
+      .mockResolvedValueOnce(jsonResponse({text: 'Hello world'}))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          text: 'Thank you.',
+          segments: [{text: 'Thank you.', no_speech_prob: 0.92}],
+        }),
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      baseUrl: 'http://100.69.180.62:8000/v1',
+      modelId: 'whisper-1',
+      fetchFn: fetchMock,
+    });
+
+    const first = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+    });
+    expect(first.isSpeech).toBe(true);
+    expect(first.sourceText).toBe('Hello world');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      (fetchMock.mock.calls[1][1]?.body as FormData).get('response_format'),
+    ).toBe('json');
+
+    const second = await provider.translateAudio({
+      audioBase64: 'UklGRg==',
+      mimeType: 'audio/wav',
+      audioDurationSec: 2,
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+    });
+    expect(second.isSpeech).toBe(false);
+    expect(second.sourceText).toBe('');
+  });
 });

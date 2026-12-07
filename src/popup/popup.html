@@ -134,10 +134,11 @@
           </label>
 
           <p class="field-hint">
-            Requires an <strong>audio-capable multimodal model</strong> supporting
-            <code>/chat/completions</code> (<code>input_audio</code>) &amp; <code>/models</code>
-            (e.g., Qwen2.5-Omni / Gemma 3n on <code>llama.cpp</code>, MLX, or vLLM). Chrome
-            requests host access only for this origin on demand.
+            Supports <strong>audio-capable multimodal LLMs</strong>
+            (<code>/chat/completions</code> with <code>input_audio</code>) and
+            <strong>Whisper ASR servers</strong> (<code>/audio/transcriptions</code> &amp;
+            <code>/audio/translations</code>, e.g., MLX Whisper / <code>whisper.cpp</code>).
+            Chrome requests host access only for this origin on demand.
           </p>
         </div>
       </section>
