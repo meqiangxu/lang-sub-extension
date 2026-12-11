@@ -42,11 +42,44 @@ export interface ModelInfo {
 export interface TranslatorProvider {
   translateAudio(request: TranslateAudioRequest): Promise<TranslationResult>;
   listModels?(signal?: AbortSignal): Promise<ModelInfo[]>;
-  testConnection?(signal?: AbortSignal): Promise<{ok: boolean; error?: string}>;
+  testConnection?(
+    signal?: AbortSignal,
+  ): Promise<{ok: boolean; error?: string; warning?: string}>;
+}
+
+export interface ChatMessageContentPart {
+  type?: string;
+  text?: string;
+}
+
+/**
+ * Extracts and trims plain text from OpenAI-style chat message content (string or content-part array).
+ */
+export function extractChatMessageText(
+  content: string | ChatMessageContentPart[] | null | undefined,
+): string {
+  if (typeof content === 'string') {
+    return content.trim();
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map(part => (typeof part.text === 'string' ? part.text : ''))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+/**
+ * Detects HTTP 400/422 error messages indicating the server rejected `response_format: json_object`.
+ */
+export function isResponseFormatError(message: string): boolean {
+  return /\b(response_format|json_object)\b/i.test(message);
 }
 
 export type ProviderErrorCode =
   | 'AUTH_ERROR'
+  | 'QUOTA_EXCEEDED'
   | 'RATE_LIMIT'
   | 'TIMEOUT'
   | 'NETWORK_ERROR'
@@ -63,6 +96,64 @@ export class ProviderError extends Error {
     super(message);
     this.name = 'ProviderError';
   }
+}
+
+export type ChunkErrorAction =
+  | {type: 'stop'; errorMessage: string}
+  | {type: 'backoff'; statusBadge: string}
+  | {type: 'skip'; statusBadge?: string; consecutiveBadRequests: number};
+
+/**
+ * Maps a ProviderError thrown while translating a chunk to the offscreen loop action.
+ */
+export function resolveChunkErrorAction(
+  err: ProviderError,
+  consecutiveBadRequests: number,
+  maxConsecutiveBadRequests: number,
+): ChunkErrorAction {
+  if (err.code === 'AUTH_ERROR') {
+    return {
+      type: 'stop',
+      errorMessage: err.message || 'Invalid API Key or Permission Denied',
+    };
+  }
+
+  if (err.code === 'QUOTA_EXCEEDED') {
+    return {
+      type: 'stop',
+      errorMessage:
+        err.message || 'API quota exceeded. Check your billing plan.',
+    };
+  }
+
+  if (err.code === 'RATE_LIMIT') {
+    return {
+      type: 'backoff',
+      statusBadge: 'Rate limited, retrying...',
+    };
+  }
+
+  if (err.code === 'BAD_REQUEST') {
+    const nextBadRequests = consecutiveBadRequests + 1;
+    if (nextBadRequests >= maxConsecutiveBadRequests) {
+      return {
+        type: 'stop',
+        errorMessage:
+          err.message ||
+          'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
+      };
+    }
+    return {
+      type: 'skip',
+      statusBadge: err.message.slice(0, 96),
+      consecutiveBadRequests: nextBadRequests,
+    };
+  }
+
+  return {
+    type: 'skip',
+    consecutiveBadRequests,
+  };
 }
 
 export function buildSubtitleSystemInstruction(

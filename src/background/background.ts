@@ -1,4 +1,5 @@
 import {
+  getOptionalPermissionBaseUrl,
   hasProviderSettingChanges,
   omitProviderSettings,
   validateProviderSettings,
@@ -16,8 +17,10 @@ import type {
 import {
   addMonthlyUsageDelta,
   loadMonthlyUsage,
+  loadOpenAIUnsupportedResponseFormatModels,
   loadSessionState,
   loadSettings,
+  recordOpenAIUnsupportedResponseFormatModel,
   resetSessionState,
   saveSessionState,
   saveSettings,
@@ -141,13 +144,14 @@ async function handleStartCapture(
       };
     }
 
-    if (settings.providerType === 'openai-compatible') {
-      const permitted = await hasOriginPermission(settings.customBaseUrl);
+    const permissionBaseUrl = getOptionalPermissionBaseUrl(settings);
+    if (permissionBaseUrl) {
+      const permitted = await hasOriginPermission(permissionBaseUrl);
       if (!permitted) {
-        const urlCheck = validateEndpointBaseUrl(settings.customBaseUrl);
+        const urlCheck = validateEndpointBaseUrl(permissionBaseUrl);
         const originLabel = urlCheck.ok
           ? urlCheck.originPattern
-          : settings.customBaseUrl;
+          : permissionBaseUrl;
         return {
           ok: false,
           error: `Host permission is required for ${originLabel}. Click Start or Test in the popup to grant access.`,
@@ -198,6 +202,9 @@ async function handleStartCapture(
     };
     await saveSessionState(capturingSession);
 
+    const openaiUnsupportedResponseFormatModels =
+      await loadOpenAIUnsupportedResponseFormatModels();
+
     let offscreenRes: ActionResponse | undefined;
     try {
       offscreenRes = (await chrome.runtime.sendMessage({
@@ -205,6 +212,7 @@ async function handleStartCapture(
         tabId,
         streamId,
         settings,
+        openaiUnsupportedResponseFormatModels,
       } satisfies RuntimeMessage)) as ActionResponse | undefined;
     } catch (err) {
       await closeOffscreenDocument();
@@ -284,8 +292,9 @@ async function handleSettingsUpdated(
       if (hasProviderSettingChanges(partial)) {
         const validation = validateProviderSettings(updated);
         let permitted = true;
-        if (validation.ok && updated.providerType === 'openai-compatible') {
-          permitted = await hasOriginPermission(updated.customBaseUrl);
+        const permissionBaseUrl = getOptionalPermissionBaseUrl(updated);
+        if (validation.ok && permissionBaseUrl) {
+          permitted = await hasOriginPermission(permissionBaseUrl);
         }
         if (!validation.ok || !permitted) {
           // Never swap/mutate the active provider to an invalid or unpermitted endpoint mid-capture
@@ -427,6 +436,14 @@ chrome.runtime.onMessage.addListener(
         // Only handle status reports sent from Offscreen Document (not self-broadcasts)
         if (!sender.tab) {
           void handleStatusUpdateFromOffscreen(message);
+        }
+        return false;
+
+      case 'OPENAI_RESPONSE_FORMAT_UNSUPPORTED':
+        if (!sender.tab) {
+          void enqueueStateTask(() =>
+            recordOpenAIUnsupportedResponseFormatModel(message.modelId),
+          );
         }
         return false;
 

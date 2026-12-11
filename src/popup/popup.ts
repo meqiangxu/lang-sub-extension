@@ -1,12 +1,16 @@
 import {GeminiProvider, type ModelInfo} from '../core/gemini-provider';
 import {OpenAICompatibleProvider} from '../core/openai-compatible-provider';
+import {OpenAIProvider} from '../core/openai-provider';
 import {
+  API_CONFIG,
   createEmptyUsage,
   CUSTOM_ENDPOINT_PRESETS,
   DEFAULT_SETTINGS,
+  isKnownOpenAIPricingModel,
   MODEL_PRESETS,
   MONTHLY_BUDGET_REFERENCE_USD,
   normalizeProviderType,
+  OPENAI_MODEL_PRESETS,
   SOURCE_LANG_CONFIG,
   SOURCE_LANG_ORDER,
   STORAGE_KEYS,
@@ -53,6 +57,9 @@ const els = {
   geminiProviderFields: document.getElementById(
     'gemini-provider-fields',
   ) as HTMLDivElement,
+  openaiProviderFields: document.getElementById(
+    'openai-provider-fields',
+  ) as HTMLDivElement,
   customProviderFields: document.getElementById(
     'custom-provider-fields',
   ) as HTMLDivElement,
@@ -66,6 +73,24 @@ const els = {
   ) as HTMLButtonElement,
   modelCustomInput: document.getElementById(
     'model-custom-input',
+  ) as HTMLInputElement,
+  openaiApiKeyInput: document.getElementById(
+    'openai-api-key-input',
+  ) as HTMLInputElement,
+  toggleOpenaiKeyBtn: document.getElementById(
+    'toggle-openai-key-btn',
+  ) as HTMLButtonElement,
+  testOpenaiKeyBtn: document.getElementById(
+    'test-openai-key-btn',
+  ) as HTMLButtonElement,
+  openaiModelSelect: document.getElementById(
+    'openai-model-select',
+  ) as HTMLSelectElement,
+  refreshOpenaiModelsBtn: document.getElementById(
+    'refresh-openai-models-btn',
+  ) as HTMLButtonElement,
+  openaiModelCustomInput: document.getElementById(
+    'openai-model-custom-input',
   ) as HTMLInputElement,
   customBaseUrlInput: document.getElementById(
     'custom-base-url-input',
@@ -140,6 +165,9 @@ let currentSession: SessionState = {
   usage: createEmptyUsage(),
 };
 let availableModels: Array<{id: string; label: string}> = [...MODEL_PRESETS];
+let availableOpenAIModels: Array<{id: string; label: string}> = [
+  ...OPENAI_MODEL_PRESETS,
+];
 let availableCustomModels: Array<{id: string; label: string}> = [];
 let isBusy = false;
 
@@ -248,10 +276,19 @@ function renderCustomUrlPresetChips(): void {
 }
 
 function renderProviderVisibility(providerType: ProviderType): void {
-  const isCustom = providerType === 'openai-compatible';
   els.providerTypeSelect.value = providerType;
-  els.geminiProviderFields.classList.toggle('hidden', isCustom);
-  els.customProviderFields.classList.toggle('hidden', !isCustom);
+  els.geminiProviderFields.classList.toggle(
+    'hidden',
+    providerType !== 'gemini',
+  );
+  els.openaiProviderFields.classList.toggle(
+    'hidden',
+    providerType !== 'openai',
+  );
+  els.customProviderFields.classList.toggle(
+    'hidden',
+    providerType !== 'openai-compatible',
+  );
 }
 
 function renderModelOptions(selectedModelId: string): void {
@@ -278,6 +315,32 @@ function renderModelOptions(selectedModelId: string): void {
     els.modelSelect.value = CUSTOM_MODEL_VALUE;
   }
   els.modelCustomInput.value = selectedModelId;
+}
+
+function renderOpenAIModelOptions(selectedModelId: string): void {
+  els.openaiModelSelect.innerHTML = '';
+
+  const seen = new Set<string>();
+  for (const model of availableOpenAIModels) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    const opt = document.createElement('option');
+    opt.value = model.id;
+    opt.textContent = model.label;
+    els.openaiModelSelect.appendChild(opt);
+  }
+
+  const customOpt = document.createElement('option');
+  customOpt.value = CUSTOM_MODEL_VALUE;
+  customOpt.textContent = 'Custom model ID...';
+  els.openaiModelSelect.appendChild(customOpt);
+
+  if (seen.has(selectedModelId)) {
+    els.openaiModelSelect.value = selectedModelId;
+  } else {
+    els.openaiModelSelect.value = CUSTOM_MODEL_VALUE;
+  }
+  els.openaiModelCustomInput.value = selectedModelId;
 }
 
 function renderCustomModelOptions(selectedModelId: string): void {
@@ -337,7 +400,9 @@ function updateBrandSub(
     TARGET_LANG_CONFIG[DEFAULT_SETTINGS.targetLang].tag;
 
   let providerLabel = 'Gemini BYOK';
-  if (providerType === 'openai-compatible') {
+  if (providerType === 'openai') {
+    providerLabel = 'OpenAI BYOK';
+  } else if (providerType === 'openai-compatible') {
     const validated = validateEndpointBaseUrl(customBaseUrl);
     if (validated.ok) {
       providerLabel = validated.isLocalhost ? 'Local' : validated.hostLabel;
@@ -356,6 +421,9 @@ function renderSettings(settings: ExtensionSettings): void {
 
   els.apiKeyInput.value = settings.apiKey;
   renderModelOptions(settings.modelId);
+
+  els.openaiApiKeyInput.value = settings.openaiApiKey;
+  renderOpenAIModelOptions(settings.openaiModelId);
 
   els.customBaseUrlInput.value = settings.customBaseUrl;
   els.customApiKeyInput.value = settings.customApiKey;
@@ -391,6 +459,11 @@ function renderSessionUsage(usage: SessionUsage): void {
     usage.estimatedCostUsd === 0
   ) {
     els.sessionCostVal.textContent = '$0.00 (Self-hosted)';
+  } else if (
+    currentSettings.providerType === 'openai' &&
+    !isKnownOpenAIPricingModel(currentSettings.openaiModelId)
+  ) {
+    els.sessionCostVal.textContent = `~${formatUsd(usage.estimatedCostUsd)} (est.)`;
   } else {
     els.sessionCostVal.textContent = formatUsd(usage.estimatedCostUsd);
   }
@@ -549,6 +622,25 @@ async function handleToggleCapture(): Promise<void> {
         customModelId,
         customApiKey,
       });
+    } else if (providerType === 'openai') {
+      const openaiApiKey = els.openaiApiKeyInput.value.trim();
+      const openaiModelId =
+        els.openaiModelCustomInput.value.trim() ||
+        DEFAULT_SETTINGS.openaiModelId;
+      if (!openaiApiKey) {
+        showError('Please enter your OpenAI API Key first.');
+        els.openaiApiKeyInput.focus();
+        return;
+      }
+
+      // Request single-origin host permission directly from the user click gesture
+      const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+      if (!perm.ok) {
+        showError(perm.error ?? 'Host permission is required for OpenAI API.');
+        return;
+      }
+
+      await persistSettings({providerType, openaiApiKey, openaiModelId});
     } else {
       const apiKey = els.apiKeyInput.value.trim();
       const modelId =
@@ -678,6 +770,121 @@ async function handleRefreshModels(): Promise<void> {
   } finally {
     els.refreshModelsBtn.disabled = false;
     els.refreshModelsBtn.textContent = 'Refresh';
+  }
+}
+
+async function handleTestOpenAIKey(): Promise<void> {
+  const apiKey = els.openaiApiKeyInput.value.trim();
+  const modelId =
+    els.openaiModelCustomInput.value.trim() || DEFAULT_SETTINGS.openaiModelId;
+  if (!apiKey) {
+    setKeyTestStatus('Enter API Key', 'err');
+    return;
+  }
+
+  els.testOpenaiKeyBtn.disabled = true;
+  setKeyTestStatus('Requesting access...', 'muted');
+
+  try {
+    const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    if (!perm.ok) {
+      setKeyTestStatus('Permission denied', 'err');
+      showError(perm.error ?? 'Host permission denied for OpenAI API.');
+      return;
+    }
+
+    setKeyTestStatus('Testing...', 'muted');
+    await persistSettings({
+      providerType: 'openai',
+      openaiApiKey: apiKey,
+      openaiModelId: modelId,
+    });
+
+    const provider = new OpenAIProvider({apiKey, modelId});
+    const result = await provider.testConnection();
+
+    if (result.ok) {
+      if (result.warning) {
+        setKeyTestStatus('Key Valid ⚠', 'muted');
+        showStatusBadge(result.warning);
+      } else {
+        setKeyTestStatus('Key Valid ✓', 'ok');
+        showStatusBadge(null);
+      }
+      showError(null);
+    } else {
+      setKeyTestStatus('Invalid', 'err');
+      showStatusBadge(null);
+      showError(result.error ?? 'OpenAI API Key validation failed.');
+    }
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'OpenAI API Key validation failed.';
+    setKeyTestStatus('Invalid', 'err');
+    showStatusBadge(null);
+    showError(msg);
+  } finally {
+    els.testOpenaiKeyBtn.disabled = false;
+  }
+}
+
+async function handleRefreshOpenAIModels(): Promise<void> {
+  const apiKey = els.openaiApiKeyInput.value.trim();
+  if (!apiKey) {
+    setKeyTestStatus('Enter API Key first', 'err');
+    return;
+  }
+
+  els.refreshOpenaiModelsBtn.disabled = true;
+  els.refreshOpenaiModelsBtn.textContent = '...';
+  setKeyTestStatus('Requesting access...', 'muted');
+
+  try {
+    const perm = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    if (!perm.ok) {
+      setKeyTestStatus('Permission denied', 'err');
+      showError(perm.error ?? 'Host permission denied for OpenAI API.');
+      return;
+    }
+
+    setKeyTestStatus('Fetching models...', 'muted');
+    await persistSettings({providerType: 'openai', openaiApiKey: apiKey});
+
+    const provider = new OpenAIProvider({
+      apiKey,
+      modelId:
+        els.openaiModelCustomInput.value.trim() ||
+        DEFAULT_SETTINGS.openaiModelId,
+    });
+    const fetched: ModelInfo[] = await provider.listModels();
+
+    const merged = new Map<string, string>();
+    for (const preset of OPENAI_MODEL_PRESETS) {
+      merged.set(preset.id, preset.label);
+    }
+    for (const m of fetched) {
+      if (!merged.has(m.id)) {
+        merged.set(m.id, m.id);
+      }
+    }
+
+    availableOpenAIModels = Array.from(merged.entries()).map(([id, label]) => ({
+      id,
+      label,
+    }));
+    renderOpenAIModelOptions(
+      els.openaiModelCustomInput.value.trim() || currentSettings.openaiModelId,
+    );
+    setKeyTestStatus(`${fetched.length} audio models loaded`, 'ok');
+    showError(null);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : 'Failed to fetch OpenAI models.';
+    setKeyTestStatus('Fetch failed', 'err');
+    showError(msg);
+  } finally {
+    els.refreshOpenaiModelsBtn.disabled = false;
+    els.refreshOpenaiModelsBtn.textContent = 'Refresh';
   }
 }
 
@@ -871,6 +1078,46 @@ function bindEvents(): void {
     void persistSettings({modelId});
   });
 
+  els.toggleOpenaiKeyBtn.addEventListener('click', () => {
+    const isPassword = els.openaiApiKeyInput.type === 'password';
+    els.openaiApiKeyInput.type = isPassword ? 'text' : 'password';
+    els.toggleOpenaiKeyBtn.textContent = isPassword ? 'Hide' : 'Show';
+  });
+
+  els.openaiApiKeyInput.addEventListener('change', () => {
+    setKeyTestStatus('');
+    void persistSettings({openaiApiKey: els.openaiApiKeyInput.value.trim()});
+  });
+
+  els.testOpenaiKeyBtn.addEventListener('click', () => {
+    void handleTestOpenAIKey();
+  });
+
+  els.refreshOpenaiModelsBtn.addEventListener('click', () => {
+    void handleRefreshOpenAIModels();
+  });
+
+  els.openaiModelSelect.addEventListener('change', () => {
+    const val = els.openaiModelSelect.value;
+    if (val === CUSTOM_MODEL_VALUE) {
+      els.openaiModelCustomInput.focus();
+      return;
+    }
+    els.openaiModelCustomInput.value = val;
+    void persistSettings({openaiModelId: val}).then(() => {
+      renderSessionUsage(currentSession.usage);
+    });
+  });
+
+  els.openaiModelCustomInput.addEventListener('change', () => {
+    const openaiModelId =
+      els.openaiModelCustomInput.value.trim() || DEFAULT_SETTINGS.openaiModelId;
+    renderOpenAIModelOptions(openaiModelId);
+    void persistSettings({openaiModelId}).then(() => {
+      renderSessionUsage(currentSession.usage);
+    });
+  });
+
   els.customBaseUrlInput.addEventListener('input', () => {
     updateHttpTokenWarning(
       els.customBaseUrlInput.value,
@@ -1023,6 +1270,8 @@ function bindEvents(): void {
         if (
           active !== els.apiKeyInput &&
           active !== els.modelCustomInput &&
+          active !== els.openaiApiKeyInput &&
+          active !== els.openaiModelCustomInput &&
           active !== els.customBaseUrlInput &&
           active !== els.customModelInput &&
           active !== els.customApiKeyInput

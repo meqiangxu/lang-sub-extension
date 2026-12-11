@@ -5,6 +5,7 @@ import {
 } from '../core/provider-factory';
 import {
   ProviderError,
+  resolveChunkErrorAction,
   type TranslatorProvider,
 } from '../core/translator-provider';
 import {type AudioChunk, VadChunker} from '../core/vad-chunker';
@@ -36,6 +37,26 @@ let workletNode: AudioWorkletNode | null = null;
 let vadChunker: VadChunker | null = null;
 let contextBuffer = new ContextBuffer(API_CONFIG.MAX_CONTEXT_ITEMS);
 let provider: TranslatorProvider | null = null;
+const cachedOpenAIUnsupportedResponseFormatModels = new Set<string>();
+
+function buildProviderFactoryOptions(): {
+  timeoutMs: number;
+  openaiUnsupportedResponseFormatModels: Set<string>;
+  onOpenAIResponseFormatUnsupported: (modelId: string) => void;
+} {
+  return {
+    timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
+    openaiUnsupportedResponseFormatModels:
+      cachedOpenAIUnsupportedResponseFormatModels,
+    onOpenAIResponseFormatUnsupported: (modelId: string) => {
+      cachedOpenAIUnsupportedResponseFormatModels.add(modelId);
+      sendRuntimeMessageSafe({
+        type: 'OPENAI_RESPONSE_FORMAT_UNSUPPORTED',
+        modelId,
+      });
+    },
+  };
+}
 
 let nextSeq = 0;
 let lastRenderedSeq = 0;
@@ -266,18 +287,24 @@ async function processChunk(item: QueuedChunk): Promise<void> {
     if (!isCapturing || requestEpoch !== langEpoch) return;
 
     if (err instanceof ProviderError) {
-      if (err.code === 'AUTH_ERROR') {
+      const action = resolveChunkErrorAction(
+        err,
+        consecutiveBadRequests,
+        API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS,
+      );
+
+      if (action.type === 'stop') {
         const failedTabId = activeTabId;
         await cleanupResources();
         activeTabId = failedTabId;
         broadcastStatus('error', {
-          errorMessage: err.message || 'Invalid API Key or Permission Denied',
+          errorMessage: action.errorMessage,
         });
         activeTabId = null;
         return;
       }
 
-      if (err.code === 'RATE_LIMIT') {
+      if (action.type === 'backoff') {
         const delayMs = Math.min(
           API_CONFIG.BACKOFF_MAX_MS,
           API_CONFIG.BACKOFF_BASE_MS * Math.pow(2, backoffStep),
@@ -285,30 +312,18 @@ async function processChunk(item: QueuedChunk): Promise<void> {
         backoffStep = Math.min(backoffStep + 1, 2);
         rateLimitUntil = Date.now() + delayMs;
         dropStaleQueuedChunks(Date.now());
-        currentStatusBadge = 'Rate limited, retrying...';
+        currentStatusBadge = action.statusBadge;
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
         return;
       }
 
-      if (err.code === 'BAD_REQUEST') {
-        consecutiveBadRequests += 1;
-        if (consecutiveBadRequests >= API_CONFIG.MAX_CONSECUTIVE_BAD_REQUESTS) {
-          const failedTabId = activeTabId;
-          await cleanupResources();
-          activeTabId = failedTabId;
-          broadcastStatus('error', {
-            errorMessage:
-              err.message ||
-              'Provider repeatedly rejected audio requests. Check your model and endpoint settings.',
-          });
-          activeTabId = null;
-          return;
-        }
-        currentStatusBadge = err.message.slice(0, 96);
+      consecutiveBadRequests = action.consecutiveBadRequests;
+      if (action.statusBadge !== undefined) {
+        currentStatusBadge = action.statusBadge;
         broadcastStatus('capturing', {statusBadge: currentStatusBadge});
       }
 
-      // Timeout, 5xx, network, or parse error: skip stale chunk and keep streaming seamlessly
+      // Timeout, 5xx, network, parse, or transient bad-request error: skip chunk and keep streaming
       console.warn(
         `[Lang Sub] Skipping chunk #${item.seq} (${err.code}): ${err.message}`,
       );
@@ -328,6 +343,7 @@ async function startCapture(
   tabId: number,
   streamId: string,
   settings: ExtensionSettings,
+  openaiUnsupportedResponseFormatModels?: string[],
 ): Promise<ActionResponse> {
   await cleanupResources();
 
@@ -380,9 +396,17 @@ async function startCapture(
       sampleRate: AUDIO_CONFIG.TARGET_SAMPLE_RATE,
       rmsThreshold: settings.vadThreshold,
     });
-    provider = createTranslatorProvider(settings, {
-      timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS,
-    });
+    cachedOpenAIUnsupportedResponseFormatModels.clear();
+    for (const modelId of openaiUnsupportedResponseFormatModels ?? []) {
+      const trimmed = modelId.trim();
+      if (trimmed) {
+        cachedOpenAIUnsupportedResponseFormatModels.add(trimmed);
+      }
+    }
+    provider = createTranslatorProvider(
+      settings,
+      buildProviderFactoryOptions(),
+    );
     isCapturing = true;
 
     worklet.port.onmessage = (event: MessageEvent<WorkletPcmMessage>) => {
@@ -451,7 +475,7 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
       prevProviderType,
       nextSettings,
       partial,
-      {timeoutMs: API_CONFIG.REQUEST_TIMEOUT_MS},
+      buildProviderFactoryOptions(),
     );
     if (result.changed) {
       provider = result.provider;
@@ -465,6 +489,8 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
         providerType: prevSettings.providerType,
         apiKey: prevSettings.apiKey,
         modelId: prevSettings.modelId,
+        openaiApiKey: prevSettings.openaiApiKey,
+        openaiModelId: prevSettings.openaiModelId,
         customBaseUrl: prevSettings.customBaseUrl,
         customApiKey: prevSettings.customApiKey,
         customModelId: prevSettings.customModelId,
@@ -488,9 +514,12 @@ function updateLiveSettings(partial: Partial<ExtensionSettings>): void {
 chrome.runtime.onMessage.addListener(
   (message: RuntimeMessage, _sender, sendResponse) => {
     if (message.type === 'OFFSCREEN_START') {
-      void startCapture(message.tabId, message.streamId, message.settings).then(
-        sendResponse,
-      );
+      void startCapture(
+        message.tabId,
+        message.streamId,
+        message.settings,
+        message.openaiUnsupportedResponseFormatModels,
+      ).then(sendResponse);
       return true;
     }
 

@@ -28,9 +28,12 @@ export type RuntimeMessage =
       tabId: number;
       streamId: string;
       settings: ExtensionSettings;
+      openaiUnsupportedResponseFormatModels?: string[];
     }
   | {type: 'OFFSCREEN_STOP'}
   | {type: 'OFFSCREEN_UPDATE_SETTINGS'; settings: Partial<ExtensionSettings>}
+  // Offscreen -> SW
+  | {type: 'OPENAI_RESPONSE_FORMAT_UNSUPPORTED'; modelId: string}
   // Offscreen -> SW -> Content / Popup
   | {
       type: 'SUBTITLE_UPDATE';

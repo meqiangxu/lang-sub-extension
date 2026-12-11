@@ -1,18 +1,29 @@
+import {readFileSync} from 'node:fs';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GeminiProvider} from '../src/core/gemini-provider';
 import {OpenAICompatibleProvider} from '../src/core/openai-compatible-provider';
+import {OpenAIProvider} from '../src/core/openai-provider';
 import {
   applyLiveProviderUpdate,
   createTranslatorProvider,
+  getOptionalPermissionBaseUrl,
   validateProviderSettings,
 } from '../src/core/provider-factory';
-import {DEFAULT_SETTINGS, normalizeProviderType} from '../src/shared/constants';
+import {
+  API_CONFIG,
+  DEFAULT_SETTINGS,
+  normalizeProviderType,
+} from '../src/shared/constants';
 import {
   hasOriginPermission,
   requestOriginPermission,
   validateEndpointBaseUrl,
 } from '../src/shared/endpoint-url';
-import {mergeSettings} from '../src/shared/storage';
+import {
+  loadOpenAIUnsupportedResponseFormatModels,
+  mergeSettings,
+  recordOpenAIUnsupportedResponseFormatModel,
+} from '../src/shared/storage';
 import type {ExtensionSettings} from '../src/shared/types';
 
 describe('endpoint URL validation & MV3 match patterns', () => {
@@ -116,11 +127,61 @@ describe('chrome.permissions origin helpers', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain('http://192.168.1.42/*');
   });
+
+  it('treats api.openai.com as an on-demand optional host permission instead of required manifest host_permissions', async () => {
+    const contains = vi.fn().mockResolvedValue(false);
+    const request = vi.fn().mockResolvedValue(true);
+    (globalThis as unknown as {chrome?: unknown}).chrome = {
+      permissions: {contains, request},
+    };
+
+    expect(getOptionalPermissionBaseUrl(DEFAULT_SETTINGS)).toBeNull();
+    expect(
+      getOptionalPermissionBaseUrl({
+        ...DEFAULT_SETTINGS,
+        providerType: 'openai',
+      }),
+    ).toBe(API_CONFIG.OPENAI_API_BASE);
+    expect(
+      getOptionalPermissionBaseUrl({
+        ...DEFAULT_SETTINGS,
+        providerType: 'openai-compatible',
+        customBaseUrl: 'http://macmini.local:8080/v1',
+      }),
+    ).toBe('http://macmini.local:8080/v1');
+
+    const has = await hasOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    expect(has).toBe(false);
+    expect(contains).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+
+    const req = await requestOriginPermission(API_CONFIG.OPENAI_API_BASE);
+    expect(req).toEqual({
+      ok: true,
+      originPattern: 'https://api.openai.com/*',
+    });
+    expect(request).toHaveBeenCalledWith({
+      origins: ['https://api.openai.com/*'],
+    });
+
+    const manifest = JSON.parse(
+      readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
+    ) as {
+      host_permissions?: string[];
+      optional_host_permissions?: string[];
+    };
+    expect(manifest.host_permissions ?? []).not.toContain(
+      'https://api.openai.com/*',
+    );
+    expect(manifest.optional_host_permissions ?? []).toContain('https://*/*');
+  });
 });
 
 describe('provider settings normalization & factory', () => {
   it('normalizes providerType and sanitizes corrupted stored settings', () => {
     expect(normalizeProviderType('gemini')).toBe('gemini');
+    expect(normalizeProviderType('openai')).toBe('openai');
     expect(normalizeProviderType('openai-compatible')).toBe(
       'openai-compatible',
     );
@@ -130,9 +191,13 @@ describe('provider settings normalization & factory', () => {
     const merged = mergeSettings(DEFAULT_SETTINGS, {
       providerType: 'bad-provider',
       apiKey: 'gem-key',
+      openaiApiKey: 'sk-test',
+      openaiModelId: '  gpt-audio  ',
     } as unknown as Partial<ExtensionSettings>);
     expect(merged.providerType).toBe('gemini');
     expect(merged.apiKey).toBe('gem-key');
+    expect(merged.openaiApiKey).toBe('sk-test');
+    expect(merged.openaiModelId).toBe('gpt-audio');
     expect(merged.customBaseUrl).toBe(DEFAULT_SETTINGS.customBaseUrl);
   });
 
@@ -147,6 +212,24 @@ describe('provider settings normalization & factory', () => {
     expect(validateProviderSettings(geminiSettings)).toEqual({ok: true});
     expect(createTranslatorProvider(geminiSettings)).toBeInstanceOf(
       GeminiProvider,
+    );
+
+    const openaiMissingKey: ExtensionSettings = {
+      ...DEFAULT_SETTINGS,
+      providerType: 'openai',
+      openaiApiKey: '',
+    };
+    expect(validateProviderSettings(openaiMissingKey).ok).toBe(false);
+
+    const openaiValid: ExtensionSettings = {
+      ...DEFAULT_SETTINGS,
+      providerType: 'openai',
+      openaiApiKey: 'sk-test-key',
+      openaiModelId: 'gpt-audio-mini',
+    };
+    expect(validateProviderSettings(openaiValid)).toEqual({ok: true});
+    expect(createTranslatorProvider(openaiValid)).toBeInstanceOf(
+      OpenAIProvider,
     );
 
     const customMissingModel: ExtensionSettings = {
@@ -238,5 +321,97 @@ describe('provider settings normalization & factory', () => {
     );
     expect(inPlaceRes.changed).toBe(true);
     expect(inPlaceRes.provider).toBe(validSwitchRes.provider);
+
+    // Switching to OpenAI without an API key must fail validation and keep previous provider
+    const invalidOpenaiSwitch = applyLiveProviderUpdate(
+      validSwitchRes.provider,
+      'openai-compatible',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: '',
+      },
+      {providerType: 'openai'},
+    );
+    expect(invalidOpenaiSwitch.changed).toBe(false);
+    expect(invalidOpenaiSwitch.error).toContain('OpenAI API Key');
+    expect(invalidOpenaiSwitch.provider).toBe(validSwitchRes.provider);
+
+    // Valid live switch to OpenAI creates OpenAIProvider and supports in-place config update
+    const validOpenaiSwitch = applyLiveProviderUpdate(
+      validSwitchRes.provider,
+      'openai-compatible',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio-mini',
+      },
+      {
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio-mini',
+      },
+    );
+    expect(validOpenaiSwitch.changed).toBe(true);
+    expect(validOpenaiSwitch.provider).toBeInstanceOf(OpenAIProvider);
+
+    const openaiInPlace = applyLiveProviderUpdate(
+      validOpenaiSwitch.provider,
+      'openai',
+      {
+        ...geminiSettings,
+        providerType: 'openai',
+        openaiApiKey: 'sk-test',
+        openaiModelId: 'gpt-audio',
+      },
+      {openaiModelId: 'gpt-audio'},
+    );
+    expect(openaiInPlace.changed).toBe(true);
+    expect(openaiInPlace.provider).toBe(validOpenaiSwitch.provider);
+  });
+
+  it('persists and deduplicates unsupported OpenAI response_format model IDs and seeds OpenAIProvider', async () => {
+    const store: Record<string, unknown> = {};
+    (globalThis as unknown as {chrome?: unknown}).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({[key]: store[key]})),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(store, items);
+          }),
+        },
+      },
+    };
+
+    try {
+      expect(await loadOpenAIUnsupportedResponseFormatModels()).toEqual([]);
+
+      await recordOpenAIUnsupportedResponseFormatModel('  gpt-audio-custom  ');
+      await recordOpenAIUnsupportedResponseFormatModel('gpt-audio-custom');
+      await recordOpenAIUnsupportedResponseFormatModel('');
+      await recordOpenAIUnsupportedResponseFormatModel('gpt-4o-audio-preview');
+
+      const cached = await loadOpenAIUnsupportedResponseFormatModels();
+      expect(cached).toEqual(['gpt-audio-custom', 'gpt-4o-audio-preview']);
+
+      const provider = createTranslatorProvider(
+        {
+          ...DEFAULT_SETTINGS,
+          providerType: 'openai',
+          openaiApiKey: 'sk-test',
+          openaiModelId: 'gpt-audio-custom',
+        },
+        {openaiUnsupportedResponseFormatModels: cached},
+      );
+      expect(provider).toBeInstanceOf(OpenAIProvider);
+      expect(
+        (provider as OpenAIProvider).isResponseFormatUnsupported(
+          'gpt-audio-custom',
+        ),
+      ).toBe(true);
+    } finally {
+      delete (globalThis as unknown as {chrome?: unknown}).chrome;
+    }
   });
 });

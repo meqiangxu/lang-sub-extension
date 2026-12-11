@@ -38,6 +38,13 @@ export function mergeSettings(
     typeof merged.modelId === 'string' && merged.modelId.trim().length > 0
       ? merged.modelId.trim()
       : DEFAULT_SETTINGS.modelId;
+  merged.openaiApiKey =
+    typeof merged.openaiApiKey === 'string' ? merged.openaiApiKey : '';
+  merged.openaiModelId =
+    typeof merged.openaiModelId === 'string' &&
+    merged.openaiModelId.trim().length > 0
+      ? merged.openaiModelId.trim()
+      : DEFAULT_SETTINGS.openaiModelId;
   merged.customBaseUrl =
     typeof merged.customBaseUrl === 'string'
       ? merged.customBaseUrl
@@ -172,4 +179,51 @@ export async function resetSessionState(): Promise<SessionState> {
   const idle = createIdleSessionState();
   await saveSessionState(idle);
   return idle;
+}
+
+const MAX_CACHED_UNSUPPORTED_RESPONSE_FORMAT_MODELS = 50;
+
+/**
+ * Loads OpenAI model IDs known from prior sessions to reject `response_format: json_object`.
+ */
+export async function loadOpenAIUnsupportedResponseFormatModels(): Promise<
+  string[]
+> {
+  const result = await chrome.storage.local.get(
+    STORAGE_KEYS.OPENAI_UNSUPPORTED_RESPONSE_FORMAT,
+  );
+  const raw = result[STORAGE_KEYS.OPENAI_UNSUPPORTED_RESPONSE_FORMAT];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
+/**
+ * Persists an OpenAI model ID that rejected `response_format: json_object` so future sessions skip the retry.
+ */
+export async function recordOpenAIUnsupportedResponseFormatModel(
+  modelId: string,
+): Promise<string[]> {
+  const trimmed = modelId.trim();
+  const current = await loadOpenAIUnsupportedResponseFormatModels();
+  if (!trimmed || current.includes(trimmed)) {
+    return current;
+  }
+  const updated = [...current, trimmed].slice(
+    -MAX_CACHED_UNSUPPORTED_RESPONSE_FORMAT_MODELS,
+  );
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.OPENAI_UNSUPPORTED_RESPONSE_FORMAT]: updated,
+  });
+  return updated;
 }

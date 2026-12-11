@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
 
-A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK)** or a **locally deployed / known-host OpenAI-compatible model** (e.g., running on `localhost` or a home Mac mini over LAN / Tailscale).
+A **Chrome Desktop Extension (Manifest V3)** that captures audio from the active browser tab and renders real-time floating bilingual subtitles (**Auto-detect, Japanese, Korean, Spanish, French, German → Simplified Chinese / English**) powered by the **Google Gemini API (BYOK)**, the **OpenAI / ChatGPT API (BYOK)**, or a **locally deployed / known-host OpenAI-compatible model** (e.g., running on `localhost` or a home Mac mini over LAN / Tailscale).
 
 No cloud proxy server required. Your API keys and endpoint settings stay strictly in local browser storage (`chrome.storage.local`).
 
@@ -15,10 +15,10 @@ No cloud proxy server required. Your API keys and endpoint settings stay strictl
 
 - **One-Click Tab Audio Capture**: Captures live audio from YouTube, Niconico, Bilibili, TVer, Abema, or any standard HTML5 video tab while looping audio straight back to your speakers (zero muting, zero echo).
 - **Zero-Drop Audio Pipeline**: `AudioWorklet` linear downsampling to 16kHz mono PCM + stateful RMS VAD (300ms pre-roll, 550ms hangover, 600ms transient click rejection, 6.5s low-energy hard-cut with 200ms overlap) + pure-JS WAV encoder.
-- **Structured Gemini & Self-Hosted Translation**: Supports both **Gemini Cloud API** (`x-goog-api-key` header auth, JSON Schema structured output, automatic `thinkingConfig` fallback) and **Local / Known-Host OpenAI-Compatible Endpoints** — automatically supporting both multimodal audio LLMs (`POST /chat/completions` with `input_audio`) and Whisper ASR servers (`POST /audio/transcriptions` & `/audio/translations`, e.g., MLX Whisper / `whisper.cpp`), with `GET /models` discovery, optional Bearer token, and `$0.00` self-hosted cost tracking.
+- **Pluggable Cloud & Self-Hosted Translation**: Supports **Gemini Cloud API** (`x-goog-api-key` header auth, JSON Schema structured output, automatic `thinkingConfig` fallback), **OpenAI / ChatGPT API** (`Authorization: Bearer` header auth, Chat Completions `input_audio` WAV with `gpt-audio-mini` / `gpt-audio` / `gpt-4o-mini-audio-preview` / `gpt-4o-audio-preview`, automatic `response_format` fallback, and model-aware cost estimation), and **Local / Known-Host OpenAI-Compatible Endpoints** — automatically supporting both multimodal audio LLMs (`POST /chat/completions` with `input_audio`) and Whisper ASR servers (`POST /audio/transcriptions` & `/audio/translations`, e.g., MLX Whisper / `whisper.cpp`), with `GET /models` discovery, optional Bearer token, and `$0.00` self-hosted cost tracking.
 - **Fullscreen-Ready Shadow DOM Overlay**: Style-isolated floating pill with bilingual / translation-only modes, drag-to-reposition, hover controls (`A-` / `A+` / mode / hide), 8s silence auto-fade, `Alt+S` toggle, and automatic `fullscreenchange` re-parenting.
 - **Built-In Usage & Cost Meter**: Tracks live session and monthly audio duration, token counts, and estimated USD cost against a \$10/month reference budget (showing `$0.00 (Self-hosted)` for local/known-host endpoints).
-- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only for your configured local or known host) instead of requesting `<all_urls>`.
+- **Privacy-First Minimal Permissions**: Uses `activeTab` + `scripting` on demand and `optional_host_permissions` (requesting single-origin access only when you use `https://api.openai.com/*` or your configured local/known host) instead of requesting `<all_urls>`.
 
 ---
 
@@ -45,7 +45,10 @@ See [tech_spec.md](tech_spec.md) for the full architecture and design specificat
 
 - **Node.js** 20+ (22 LTS recommended)
 - **Google Chrome** Desktop
-- Either a **Google AI Studio Gemini API Key** _or_ a **local / LAN OpenAI-compatible audio-capable model server** supporting `input_audio` on `/chat/completions` (e.g., `llama.cpp`, MLX, or vLLM running Qwen2.5-Omni / Gemma 3n on `localhost` or a home Mac mini)
+- One of:
+  - A **Google AI Studio Gemini API Key**
+  - An **OpenAI API Key** (with access to audio chat models such as `gpt-audio-mini` or `gpt-audio`)
+  - A **local / LAN OpenAI-compatible audio-capable model server** supporting `input_audio` on `/chat/completions` (e.g., `llama.cpp`, MLX, or vLLM running Qwen2.5-Omni / Gemma 3n on `localhost` or a home Mac mini)
 
 ### Build & Load Unpacked
 
@@ -66,7 +69,7 @@ npm run build
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select the `dist/` directory.
-4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key) or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
+4. Open a video tab, click the **Live Video Subtitles** toolbar icon, choose **Gemini API** (paste your API key), **OpenAI / ChatGPT API** (paste your `sk-...` API key, pick `gpt-audio-mini` or another audio model, and click **Test** / **Refresh** or **Start** to grant single-origin access to `api.openai.com`), or **Local / Known Host** (enter your endpoint Base URL such as `http://localhost:8080/v1` or `http://macmini.local:8080/v1`, click **Refresh** / **Test** to grant single-origin access, load models, and verify audio input), choose your Source & Target languages, and click **Start Live Subtitles**.
 
 ### Controls & Shortcuts
 
@@ -118,10 +121,17 @@ The extension fetches `GET <baseUrl>/models` (accepting OpenAI `{data: [{id}]}` 
 
 ---
 
-## Cost Reference (Gemini Flash Paid Tier)
+## Cost Reference
 
+### Gemini Flash Paid Tier
 - Audio input: ~\$3.00 / 1M tokens (~\$0.005 / min at ~32 tokens/sec)
 - Real-world dialogue cost: ~\$0.35 – \$0.50 / hour (lower with VAD silence skipping)
+
+### OpenAI / ChatGPT API (Audio Chat Models)
+- `gpt-audio-mini`: \$10.00 / 1M audio input tokens (~\$0.006 / min at ~10 tokens/sec), \$0.60 / 1M text input, \$2.40 / 1M text output
+- `gpt-audio`: \$32.00 / 1M audio input tokens, \$2.50 / 1M text input, \$10.00 / 1M text output
+- `gpt-4o-mini-audio-preview`: \$10.00 / 1M audio input tokens, \$0.15 / 1M text input, \$0.60 / 1M text output
+- `gpt-4o-audio-preview`: \$40.00 / 1M audio input tokens, \$2.50 / 1M text input, \$10.00 / 1M text output
 
 ---
 
@@ -133,7 +143,7 @@ lang-sub-extension/
 ├── public/icons/                 # Extension PNG icons (16, 48, 128)
 ├── src/
 │   ├── shared/                   # Types, constants, RuntimeMessage contracts, storage helpers
-│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, TranslatorProviders (Gemini & OpenAI-compatible)
+│   ├── core/                     # WAV encoder, VAD chunker, ContextBuffer, TranslatorProviders (Gemini, OpenAI & OpenAI-compatible)
 │   ├── background/               # MV3 Service Worker lifecycle & message routing
 │   ├── offscreen/                # tabCapture loopback, AudioWorklet, API queue
 │   ├── content/                  # Idempotent content script & Shadow DOM overlay
